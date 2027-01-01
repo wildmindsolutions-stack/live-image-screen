@@ -28,7 +28,7 @@ const buildHeadPrompt = (mood: Mood) =>
   'head_swap: start with Picture 1 as the base image, keeping its lighting, environment, and background. remove the head from Picture 1 completely and replace it with the head from Picture 2, ' +
   'strictly preserving the face shape, jaw, eyebrows, eyes, nose, lips, hair and skin of Picture 2. copy only the head rotation from Picture 1. Keep the hat, crown, helmet or head covering of Picture 1, ' +
   `the body, clothing, pose, framing, and background intact. The expression is ${MOODS[mood]}. Lit by the light of Picture 1, natural photo.`;
-/** Also from the add-on: makes the picture look like a real photo. */
+/** Words of the add-on that makes the picture look like a real photo. Its strength is 0.35, because 0.6 made costumes plainer. */
 const REALISTIC = ' transform the image to realistic photograph. add realistic details to the corrupted image. restore high frequence details from the corrupted image.';
 const ART = /paint|sketch|draw|cartoon|anime|comic|manga|pixel|watercolou?r|illustrat|clay|statue|\b3d\b|pixar|ghibli|poster/i;
 
@@ -37,7 +37,7 @@ const drawnMood = (mood: Mood, realFace: boolean) => (realFace && mood !== 'joyf
 
 /** `who` is what the photo shows, such as "man with a short beard". Without it the model sometimes swaps men and women. */
 export const buildPrompt = (c: Character, who = 'person') =>
-  `The same ${who} from image 1, now dressed as ${c.look}, ${c.scene}. ${FACE_RULES} Their expression is ${drawnMood(c.mood, wantsRealFace(c))}. ${c.style ?? PHOTO} No text, flags or logos.`;
+  `The same ${who} from image 1, now dressed as ${c.look}, ${c.scene}. Replace the whole background of image 1 with this new place. ${FACE_RULES} Their expression is ${drawnMood(c.mood, wantsRealFace(c))}. ${c.style ?? PHOTO} No text, flags or logos.`;
 
 /** Painted and drawn styles need a drawn face. All others get the guest's real face from the photo. */
 export const wantsRealFace = (of: Character | string) => (typeof of === 'string' ? !ART.test(of) : !of.style);
@@ -112,7 +112,7 @@ export function buildWorkflow({ prompt, image, mode, seed, realFace, mood, place
     }),
     // Generates the head again on a large cut-out. KirdarBlend skips this for a group.
     ...(newHead && {
-      photoLora: lora('unet', 'f2k_4B_consist_20260314.safetensors', 0.6),
+      photoLora: lora('unet', 'f2k_4B_consist_20260314.safetensors', 0.35),
       headLora: lora('unet', 'bfs_head_v1_flux-klein_4b.safetensors', 1),
       close: { class_type: 'KirdarClose', inputs: { face_model: ['faces', 0], photo: ['load', 0], size: 1024 } },
       closeLatent: { class_type: 'VAEEncode', inputs: { pixels: ['close', 0], vae: ['vae', 0] } },
