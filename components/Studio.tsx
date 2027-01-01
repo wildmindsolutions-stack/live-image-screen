@@ -17,12 +17,12 @@ const MODES: { id: Mode; name: string; note: string }[] = [
 type Wish = Character | { idea: string };
 const active = (c: Creation) => c.status === 'queued' || c.status === 'running';
 
-/** Vercel accepts uploads up to 4.5 MB, and the AI uses 1600 pixels at most, so large photos are made smaller first. */
+/** Vercel accepts uploads up to 4.5 MB, and the AI uses 2048 pixels at most, so large photos are made smaller first. */
 async function shrink(blob: Blob) {
   if (blob.size < 3_000_000) return blob;
   try {
     const bmp = await createImageBitmap(blob);
-    const k = Math.min(1, 1600 / Math.max(bmp.width, bmp.height));
+    const k = Math.min(1, 2048 / Math.max(bmp.width, bmp.height));
     const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
     canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
     bmp.close();

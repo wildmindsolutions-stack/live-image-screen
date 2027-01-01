@@ -89,7 +89,7 @@ export async function create(input: { owner: string; photo?: Buffer; sourceId?: 
   } else {
     // Re-encoding checks that it really is a picture, fixes rotation and drops location data.
     const out = await sharp(input.photo, { limitInputPixels: 60_000_000 })
-      .rotate().resize({ width: 1600, height: 1600, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 94 })
+      .rotate().resize({ width: 2048, height: 2048, fit: 'inside', withoutEnlargement: true }).jpeg({ quality: 94 })
       .toBuffer({ resolveWithObject: true })
       .catch(() => { throw new InputError('That file could not be read as a photo. Use a JPG, PNG or WebP.'); });
     if (Math.min(out.info.width, out.info.height) < 256) throw new InputError('That photo is too small. Use one at least 256 pixels wide.');
@@ -99,7 +99,7 @@ export async function create(input: { owner: string; photo?: Buffer; sourceId?: 
   }
   const c: Creation = {
     id, owner: input.owner, session: input.session, characterId: input.characterId, idea, mode: input.mode, status: ar ? 'done' : 'queued',
-    createdAt: Date.now(), step: 0, steps: STEPS[input.mode], width: size.width, height: size.height,
+    createdAt: Date.now(), step: 0, steps: STEPS[input.mode], ...(ar ? { width: size.width, height: size.height } : { width: 3, height: 4 }), // The shape of a portrait, until the picture is done.
   };
   if (ar) await copyFile(target, path.join(dir(id), 'result.jpg')); // Already finished on the guest's screen.
   await save(c);

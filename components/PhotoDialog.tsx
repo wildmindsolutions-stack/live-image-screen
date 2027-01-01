@@ -1,6 +1,6 @@
 'use client';
 import { Camera, ImageUp, RefreshCw, X } from 'lucide-react';
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type CSSProperties } from 'react';
 
 export const cameraProblem = (e: unknown) => {
   const name = e instanceof DOMException ? e.name : '';
@@ -20,6 +20,7 @@ export default function PhotoDialog({ file, action, onUse, onClose }: {
   const [shot, setShot] = useState<{ blob: Blob; url: string } | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [live, setLive] = useState(false);
+  const [shape, setShape] = useState(0.75); // Width divided by height, so the frame shows the whole picture.
   const [count, setCount] = useState(0);
   const [problem, setProblem] = useState('');
   const [agreed, setAgreed] = useState(false);
@@ -71,14 +72,12 @@ export default function PhotoDialog({ file, action, onUse, onClose }: {
   const capture = useCallback(() => {
     const v = video.current;
     if (!v?.videoWidth) return;
-    // Save exactly what is on screen: the same 3:4 area, and mirrored like the camera view, so nothing changes sides.
-    const w = Math.min(v.videoWidth, v.videoHeight * 0.75);
-    const h = w / 0.75;
-    const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(w), height: Math.round(h) });
+    // Save the whole camera picture, uncut, and mirrored like the camera view, so nothing changes sides.
+    const canvas = Object.assign(document.createElement('canvas'), { width: v.videoWidth, height: v.videoHeight });
     const ctx = canvas.getContext('2d')!;
     ctx.translate(canvas.width, 0);
     ctx.scale(-1, 1);
-    ctx.drawImage(v, (v.videoWidth - w) / 2, (v.videoHeight - h) / 2, w, h, 0, 0, canvas.width, canvas.height);
+    ctx.drawImage(v, 0, 0);
     canvas.toBlob((b) => b && review(b), 'image/jpeg', 0.95);
   }, [review]);
 
@@ -89,7 +88,7 @@ export default function PhotoDialog({ file, action, onUse, onClose }: {
   }, [count, capture]);
 
   return (
-    <dialog ref={dialog} className="photo-dialog" onClose={onClose} aria-labelledby="photo-title">
+    <dialog ref={dialog} className="photo-dialog" style={{ '--shape': shape } as CSSProperties} onClose={onClose} aria-labelledby="photo-title">
       <header>
         <h2 id="photo-title">{shot ? 'Happy with this one?' : 'Take your photo'}</h2>
         <button className="icon" onClick={() => dialog.current?.close()} aria-label="Close"><X /></button>
@@ -97,9 +96,9 @@ export default function PhotoDialog({ file, action, onUse, onClose }: {
 
       <div className="frame">
         {shot
-          ? <img src={shot.url} alt="Your photo" onError={() => { setShot(null); setProblem('That photo could not be opened. Use a JPG, PNG or WebP.'); }} />
+          ? <img src={shot.url} alt="Your photo" onLoad={(e) => setShape(e.currentTarget.naturalWidth / e.currentTarget.naturalHeight)} onError={() => { setShot(null); setProblem('That photo could not be opened. Use a JPG, PNG or WebP.'); }} />
           : <>
-              <video ref={video} playsInline muted data-live={live} />
+              <video ref={video} playsInline muted data-live={live} onResize={(e) => { const v = e.currentTarget; if (v.videoWidth) setShape(v.videoWidth / v.videoHeight); }} />
               {live && <svg className="guide" viewBox="0 0 300 400" aria-hidden="true"><ellipse cx="150" cy="158" rx="68" ry="90" /></svg>}
               {!live && !problem && <p className="frame-note">{file ? "Choose a photo to continue." : "Starting the camera…"}</p>}
               {count > 0 && <output className="count" key={count} aria-live="assertive">{count}</output>}

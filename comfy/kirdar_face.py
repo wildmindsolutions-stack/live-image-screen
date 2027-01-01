@@ -124,7 +124,9 @@ def _closer(out, lm, enlarge):
 
 
 def _find(face_model, a):
-    return max((face_model.detect_batch([a], num_faces=8, score_thresh=0.5, variant=v)[0] for v in ("short", "full")), key=len)
+    """The finder for near faces also takes hands and lamps for faces. Those have a presence below zero, real faces above 4."""
+    tries = (face_model.detect_batch([a], num_faces=8, score_thresh=0.5, variant=v)[0] for v in ("short", "full"))
+    return max(([f for f in found if f["presence"] > 0] for found in tries), key=len)
 
 
 def _main(faces):
@@ -133,10 +135,41 @@ def _main(faces):
     return [f for f in faces if size(f) > 0.4 * max(map(size, faces))]
 
 
+def _people(real, drawn):
+    """The faces in the photo and the drawn faces that belong to them. Only a drawn shape that fits a real one counts.
+    One guest is always the largest drawn face, as the others are a crowd in the background. When the picture shows
+    one person, it is the one with the largest face in the photo, as the others only stood behind."""
+    size = lambda f: np.ptp(f["landmarks_xy"][:, 1])
+    drawn = _main([d for d in drawn if any(_off(r, d) < LIMIT for r in real)])
+    logging.info(f"[kirdar] face heights in the photo: {[round(float(size(f))) for f in real]}, in the picture: {[round(float(size(f))) for f in drawn]}")
+    if len(real) == 1 or len(drawn) == 1:
+        real, drawn = ([max(faces, key=size)] if faces else [] for faces in (real, drawn))
+    return real, drawn
+
+
 def _off(a, b):
     """How differently two faces are shaped or turned, in eye distances."""
     a, b = (f["landmarks_xy"].astype(float) for f in (a, b))
     return _fit(a[FIT], b[FIT])[2] / np.linalg.norm(b[468] - b[473])
+
+
+class KirdarSize:
+    """The size to draw. One guest always gets an upright 3:4 portrait, also from a wide photo. A group keeps the shape of its photo."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"face_model": ("FACE_DETECTION_MODEL",), "photo": ("IMAGE",), "megapixels": ("FLOAT", {"default": 1.0, "min": 0.25, "max": 4.0, "step": 0.1})}}
+
+    RETURN_TYPES = ("INT", "INT")
+    FUNCTION = "measure"
+    CATEGORY = "kirdar"
+
+    def measure(self, face_model, photo, megapixels):
+        ph = _image_to_uint8(photo[:1])[0]
+        h, w = ph.shape[:2]
+        shape = w / h if len(_main(_find(face_model, ph))) > 1 else 0.75
+        height = (megapixels * 1024 * 1024 / shape) ** 0.5
+        return (round(height * shape / 16) * 16, round(height / 16) * 16)
 
 
 class KirdarClose:
@@ -189,9 +222,7 @@ class KirdarFace:
     def place(self, face_model, photo, picture, enlarge, light, close=None):
         ph, pic = _image_to_uint8(photo[:1])[0], _image_to_uint8(picture[:1])[0]
         out = np.asarray(Image.fromarray(pic).resize((round(pic.shape[1] * enlarge), round(pic.shape[0] * enlarge)), Image.Resampling.LANCZOS))
-        real, drawn = _main(_find(face_model, ph)), _find(face_model, pic)
-        # Armour or leaves can look like a face. Only a shape that fits a real one counts.
-        drawn = _main([d for d in drawn if any(_off(r, d) < LIMIT for r in real)])
+        real, drawn = _people(_main(_find(face_model, ph)), _find(face_model, pic))
         if close is not None and len(real) == 1:  # A group keeps the expressions from the photo.
             cl = _image_to_uint8(close[:1])[0]
             found = _main(_find(face_model, cl))
@@ -203,7 +234,6 @@ class KirdarFace:
                     ph, real = cl, found
         ring = _ordered_rings(face_model.connection_sets["face_oval"])[0]
         middle = lambda f, a: f["landmarks_xy"].mean(0) / [a.shape[1], a.shape[0]]
-        logging.info(f"[kirdar] faces in the photo: {len(real)}, in the picture: {len(drawn)}")
         if len(real) == len(drawn):  # A group keeps its order from left to right.
             for faces in (real, drawn):
                 faces.sort(key=lambda f: f["landmarks_xy"][:, 0].mean())
@@ -236,8 +266,7 @@ class KirdarHead:
     def cut(self, face_model, photo, picture, size):
         ph, pic = _image_to_uint8(photo[:1])[0], _image_to_uint8(picture[:1])[0]
         h, w = pic.shape[:2]
-        real, drawn = _main(_find(face_model, ph)), _find(face_model, pic)
-        drawn = _main([d for d in drawn if any(_off(r, d) < LIMIT for r in real)])
+        real, drawn = _people(_main(_find(face_model, ph)), _find(face_model, pic))
         if len(real) != 1 or len(drawn) != 1:
             logging.info(f"[kirdar] no new head: faces in the photo {len(real)}, in the picture {len(drawn)}")
             return (torch.zeros(1, size, size, 3), None)
@@ -289,4 +318,4 @@ class KirdarBlend:
         return (out,)
 
 
-NODE_CLASS_MAPPINGS = {"KirdarFace": KirdarFace, "KirdarClose": KirdarClose, "KirdarHead": KirdarHead, "KirdarBlend": KirdarBlend}
+NODE_CLASS_MAPPINGS = {"KirdarSize": KirdarSize, "KirdarFace": KirdarFace, "KirdarClose": KirdarClose, "KirdarHead": KirdarHead, "KirdarBlend": KirdarBlend}

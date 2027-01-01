@@ -24,8 +24,8 @@ export const pictureIsFine = async (photo: Buffer, opts?: Opts) =>
 export async function explain(idea: string, opts?: Opts) {
   const answer = await runQuestion({ ...opts, build: () => buildQuestion({
     system: `You turn a guest's costume idea into a rich English description for a picture of one person. Write two sentences, 60 to 80 words in total.
-Sentence 1: start with the role from the idea in English, such as "a king in", "a farmer in" or "a vampire in", then the full costume with its colours, fabrics and fine details, the typical headwear, and one thing they hold.
-Sentence 2: start with "Around them is", then the place, with things close by, things far behind, and the natural light of that place and time of day.
+Sentence 1: start with the role from the idea in English, such as "a king in", "a farmer in" or "a vampire in", then the full costume with its colours, fabrics and fine details, the typical headwear, and one thing they hold, which is never a gun.
+Sentence 2: start with "Around them is", then the place, with things close by, things far behind, and last the light: where it comes from, its colour, and whether it is soft or hard.
 Every person, thing and place that the idea names must be in the description, so a farmer with a tractor has a tractor close by. Nothing covers the face: no mask, eye patch or face paint. Do not describe the face, hair, age, body or expression, or whether it is a man or a woman. No names of brands.
 The picture shows the person from the waist up, so leave out trousers, skirts, boots, shoes and how they stand.
 The idea may be in any language, often Hindi in English letters. Hindi ideas mean the traditional Indian version. For an animal, describe a cosy costume of that animal with a hood.
@@ -58,7 +58,7 @@ Answer with one of these words only: ${Object.keys(MOODS).join(', ')}.`,
 /** A few words about who is in the photo, such as "man with a short beard". */
 export async function describe(photo: Buffer, opts?: Opts) {
   const answer = await runQuestion({ ...opts, photo: await small(photo), build: (image) => buildQuestion({
-    system: 'You describe the main person in a photo in two to five words. Start with man, woman, boy or girl, then say beard or moustache if there is one. Examples: man with a short beard. Woman. Boy. Man with a moustache.',
+    system: 'You describe the person with the largest face in a photo in two to five words. Start with man, woman, boy or girl, then say beard or moustache if there is one. Examples: man with a short beard. Woman. Boy. Man with a moustache.',
     question: 'Who is in this photo?', image }) });
   return answer.toLowerCase().match(/\b(man|woman|boy|girl)( with an? [a-z ]{3,24})?/)?.[0].trim();
 }

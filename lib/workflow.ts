@@ -3,11 +3,16 @@ import type { Character, Mood } from './characters.ts';
 export type Mode = 'fast' | 'detailed';
 export const STEPS: Record<Mode, number> = { fast: 4, detailed: 8 };
 
-/** Short and without naming beards or moles: FLUX.2 tends to draw whatever is named, also on people who have none. */
-const FACE_RULES =
-  'Waist-up portrait, facing the camera, at the same distance as image 1. Keep the face, hair, skin tone, age and everything worn on the face exactly as in image 1. The whole face can be seen. Modest clothes with a high neckline.';
-const PHOTO =
-  'Photorealistic, unedited photo in natural light. The same light falls on the face, the clothes and the background, with the direction and colour it has in this place, soft real shadows and true skin colour. No studio flash, no glow around the person, no HDR look.';
+/**
+ * The prompts follow the guide for FLUX.2 Klein: full sentences, the person first, then clothes, place, light and camera.
+ * The model has no negative prompt, so they say what is wanted and never what is not. They do not name beards or moles,
+ * because FLUX.2 draws whatever is named, also on people who have none.
+ */
+const SAME = 'Their face, hair, skin tone, age, body and everything worn on the face stay exactly as in image 1. The clothes and the whole background are new.';
+const FRAME = 'A waist-up portrait from the front at eye level, looking into the camera, with the whole face clearly visible, modest clothes with a high neckline, and plain fabric and signs.';
+const lit = (light: string) =>
+  `${light} falls on the face and neck exactly as it falls on the clothes and the background: the same direction, colour and strength, with soft natural shadows beside the nose and under the chin.`;
+const CAMERA = 'An unedited photograph taken on location with a 50mm lens at f/2.8: real skin texture, true colours, natural contrast, the background slightly out of focus.';
 
 /** What the face does for each mood. Small changes look real, big ones look like acting. */
 export const MOODS: Record<Mood, string> = {
@@ -17,8 +22,8 @@ export const MOODS: Record<Mood, string> = {
   sly: 'a small, daring smirk: one corner of the mouth raised, one eyebrow slightly raised, mouth closed',
   confident: 'relaxed and confident, with a slight closed-mouth half smile',
   warm: 'a warm, genuine smile that reaches the eyes',
-  joyful: 'a big, happy, natural laugh with the upper teeth showing',
-  wonder: 'gentle wonder: bright eyes, eyebrows slightly raised, a small amazed smile with the lips just parted',
+  joyful: 'a big, happy, natural smile with the upper teeth showing and both eyes open and bright',
+  wonder: 'happy wonder: a soft, delighted smile, bright open eyes looking into the camera and a smooth forehead',
 };
 const buildMoodPrompt = (mood: Mood) =>
   `Change only the facial expression of the person in Picture 1 to ${MOODS[mood]}. It is subtle, natural and real. This is the same person at the same age: keep the face shape, eyes, nose, lips, hair, skin and everything on the face exactly as they are, add no marks, ` +
@@ -37,14 +42,14 @@ const drawnMood = (mood: Mood, realFace: boolean) => (realFace && mood !== 'joyf
 
 /** `who` is what the photo shows, such as "man with a short beard". Without it the model sometimes swaps men and women. */
 export const buildPrompt = (c: Character, who = 'person') =>
-  `The same ${who} from image 1, now dressed as ${c.look}, ${c.scene}. Replace the whole background of image 1 with this new place. ${FACE_RULES} Their expression is ${drawnMood(c.mood, wantsRealFace(c))}. ${c.style ?? PHOTO} No text, flags or logos.`;
+  `The same ${who} from image 1 is now ${c.look}, ${c.scene}. Their expression is ${drawnMood(c.mood, wantsRealFace(c))}. ${SAME} ${FRAME} ${lit(c.light)} ${c.style ?? CAMERA}`;
 
 /** Painted and drawn styles need a drawn face. All others get the guest's real face from the photo. */
 export const wantsRealFace = (of: Character | string) => (typeof of === 'string' ? !ART.test(of) : !of.style);
 
-/** For an idea the guest typed. `scene` is the same idea as a full English description. */
+/** For an idea the guest typed. `scene` is the same idea as a full English description, which ends with the light. */
 export const buildIdeaPrompt = (idea: string, scene: string, who = 'person', mood: Mood = 'confident') =>
-  `The same ${who} from image 1, now dressed as: ${scene}. Replace the whole background of image 1 with a new, detailed place full of the things this idea needs, and replace the clothes with a fitting, family-friendly costume. The picture still shows the same ${who}. ${FACE_RULES} Their expression is ${drawnMood(mood, wantsRealFace(idea))}. ${ART.test(idea) ? 'Use the art style the idea asks for.' : PHOTO} No text, flags or logos.`;
+  `The same ${who} from image 1 is now ${scene}. The place is detailed and full of the things this idea needs, and the costume is family-friendly. Their expression is ${drawnMood(mood, wantsRealFace(idea))}. ${SAME} ${FRAME} ${lit('The light of this place')} ${ART.test(idea) ? 'Made in the art style the idea asks for.' : CAMERA}`;
 
 const CLIP = { class_type: 'CLIPLoader', inputs: { clip_name: 'qwen_2.5_vl_7b_fp8_scaled.safetensors', type: 'qwen_image', device: 'default' } };
 /** Typed text must not be able to end its turn and speak for the model. */
@@ -93,7 +98,8 @@ export function buildWorkflow({ prompt, image, mode, seed, realFace, mood, place
     ...(image && {
       load: { class_type: 'LoadImage', inputs: { image } },
       scale: { class_type: 'ImageScaleToTotalPixels', inputs: { image: ['load', 0], upscale_method: 'lanczos', megapixels: SIZE[mode], resolution_steps: 16 } },
-      size: { class_type: 'GetImageSize', inputs: { image: ['scale', 0] } },
+      faces: { class_type: 'LoadMediaPipeFaceLandmarker', inputs: { model_name: 'mediapipe_face_fp32.safetensors' } },
+      size: { class_type: 'KirdarSize', inputs: { face_model: ['faces', 0], photo: ['load', 0], megapixels: SIZE[mode] } },
       latent: { class_type: 'VAEEncode', inputs: { pixels: ['scale', 0], vae: ['vae', 0] } },
       posPhoto: see('pos', 'latent'),
       negPhoto: see('neg', 'latent'),
@@ -107,7 +113,6 @@ export function buildWorkflow({ prompt, image, mode, seed, realFace, mood, place
     decode: { class_type: 'VAEDecode', inputs: { samples: ['sample', 0], vae: ['vae', 0] } },
     // Puts the face from the photo onto the drawn one and makes the picture 1.5 times larger. See comfy/kirdar_face.py.
     ...(real && {
-      faces: { class_type: 'LoadMediaPipeFaceLandmarker', inputs: { model_name: 'mediapipe_face_fp32.safetensors' } },
       place: { class_type: 'KirdarFace', inputs: { face_model: ['faces', 0], photo: ['load', 0], picture: ['decode', 0], enlarge: 1.5, light: 0.9, ...(oldWay && { close: ['moodDecode', 0] }) } },
     }),
     // Generates the head again on a large cut-out. KirdarBlend skips this for a group.
