@@ -71,11 +71,14 @@ export default function PhotoDialog({ file, action, onUse, onClose }: {
   const capture = useCallback(() => {
     const v = video.current;
     if (!v?.videoWidth) return;
-    // Save exactly the 3:4 area shown on screen.
+    // Save exactly what is on screen: the same 3:4 area, and mirrored like the camera view, so nothing changes sides.
     const w = Math.min(v.videoWidth, v.videoHeight * 0.75);
     const h = w / 0.75;
     const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(w), height: Math.round(h) });
-    canvas.getContext('2d')!.drawImage(v, (v.videoWidth - w) / 2, (v.videoHeight - h) / 2, w, h, 0, 0, canvas.width, canvas.height);
+    const ctx = canvas.getContext('2d')!;
+    ctx.translate(canvas.width, 0);
+    ctx.scale(-1, 1);
+    ctx.drawImage(v, (v.videoWidth - w) / 2, (v.videoHeight - h) / 2, w, h, 0, 0, canvas.width, canvas.height);
     canvas.toBlob((b) => b && review(b), 'image/jpeg', 0.95);
   }, [review]);
 
