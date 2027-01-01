@@ -56,7 +56,8 @@ def _outline(lm, ring, drawn):
     along = pts @ up
     top = (lm[BROWS] - lm[CHIN]) @ up
     above = ((drawn[BROWS] - lm[CHIN]) @ up).max()
-    limit = min(max(top.max(), above), top.max() + 0.15 * height) + 0.05 * height
+    higher = np.clip(above - top.max(), 0, 0.15 * height)
+    limit = top.max() + 0.05 * height + higher + min(higher, 0.06 * height)  # The edge fades out, so go a bit further.
     pts = pts - np.maximum(along - limit, 0)[:, None] * up
     pts = pts + lm[CHIN]
     middle = pts.mean(0)
