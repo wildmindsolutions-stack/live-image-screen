@@ -13,6 +13,7 @@ const src = (c: Creation, file: 'photo' | 'result') => `/api/creations/${c.id}/$
 function progress(c: Creation, out?: Outgoing) {
   if (out) return out.retrying ? 'The connection is weak. Sending your photo again' : 'Sending your photo';
   if (c.status === 'queued') return c.ahead ? `Waiting for ${c.ahead} ${c.ahead === 1 ? 'picture' : 'pictures'} ahead of you` : 'Getting ready';
+  if ((c.tries ?? 0) > 1 && !c.step) return 'That one didn’t work, so I’m trying again';
   if (!c.step) return 'Studying your face';
   if (c.step >= c.steps) return 'Adding the finishing touches';
   const lines = findCharacter(c.characterId)?.busy ?? ['Working on it'];

@@ -23,6 +23,8 @@ export type Creation = {
   width: number;
   height: number;
   error?: string;
+  /** How often the AI computer started on it. Saved, so a picture that keeps failing is not tried forever. */
+  tries?: number;
   /** How many pictures are ahead in the queue (only while queued). */
   ahead?: number;
 };

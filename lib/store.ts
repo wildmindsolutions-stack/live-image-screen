@@ -1,18 +1,19 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promises';
+import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import { findCharacter } from './characters';
 import { describe, explain, moodFor, ideaIsFine, pictureIsFine } from './check';
-import { EngineError, interrupt, runWorkflow } from './comfy';
+import { engineIdle, EngineError, freeMemory, interrupt, runWorkflow } from './comfy';
 import type { Creation } from './types';
 import { buildIdeaPrompt, buildPrompt, buildWorkflow, type Mode, STEPS, wantsRealFace } from './workflow';
 
-const DATA = path.join(process.cwd(), 'data', 'creations');
+const DATA = path.join(process.cwd(), process.env.DATA_DIR ?? 'data', 'creations');
 export const KEEP_MS = 24 * 60 * 60 * 1000;
 const MAX_WAITING = 8;
 const MAX_EACH = 3;
 const MAX_KEPT = 1500;
+const MAX_TRIES = 2;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export const isId = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
 
@@ -22,17 +23,23 @@ const g = globalThis as typeof globalThis & { __booth?: State };
 const state: State = (g.__booth ??= { items: new Map(), queue: [], busy: false });
 
 const dir = (id: string) => path.join(DATA, id);
-const save = (c: Creation) => writeFile(path.join(dir(c.id), 'meta.json'), JSON.stringify(c));
+/** Written beside the old file and then swapped, so a power cut cannot leave half a file. */
+async function save(c: Creation) {
+  const file = path.join(dir(c.id), 'meta.json');
+  await writeFile(`${file}.new`, JSON.stringify(c));
+  await rename(`${file}.new`, file);
+}
 
 async function load() {
   await mkdir(DATA, { recursive: true });
+  const unfinished: Creation[] = [];
   for (const id of await readdir(DATA)) {
     if (!isId(id)) continue;
     try {
       const c = JSON.parse(await readFile(path.join(dir(id), 'meta.json'), 'utf8')) as Creation;
       if (c.status === 'queued' || c.status === 'running') {
-        c.status = 'error';
-        c.error = 'The app was closed before this picture finished.';
+        if ((c.tries ?? 0) < MAX_TRIES) unfinished.push(Object.assign(c, { status: 'queued', step: 0 }));
+        else Object.assign(c, { status: 'error', error: 'The app stopped while making this picture.' });
       }
       state.items.set(id, c);
     } catch {
@@ -40,8 +47,14 @@ async function load() {
     }
   }
   setInterval(() => void sweep(), 10 * 60_000).unref();
+  await sweep();
+  // The queue goes on where it was when the app or the PC stopped.
+  state.queue.push(...unfinished.filter((c) => state.items.has(c.id)).sort((a, b) => a.createdAt - b.createdAt).map((c) => c.id));
+  if (state.queue.length) console.log(`Going on with ${state.queue.length} waiting picture(s).`);
+  void pump();
 }
 const ready = () => (state.loaded ??= load());
+export const resume = ready;
 
 async function sweep() {
   const old = Date.now() - KEEP_MS;
@@ -145,42 +158,60 @@ async function pump() {
   }
 }
 
+/** The AI said no. Trying again would not change that. */
+class Refused extends EngineError {}
+
+/** Makes the picture, and tries once more when something went wrong. */
 async function make(c: Creation) {
-  c.status = 'running';
-  c.startedAt = Date.now();
-  try {
-    const onStart = (promptId: string) => {
-      state.promptId = promptId;
-      if (!state.items.has(c.id)) void interrupt(promptId); // Deleted while it was being sent.
-    };
-    if (c.idea && !(await ideaIsFine(c.idea, { onStart }))) throw new EngineError('That idea doesn’t suit a family photo booth. Try a different one.');
-    if (!state.items.has(c.id)) return;
-    const photo = await readFile(path.join(dir(c.id), 'photo.jpg'));
-    const preset = findCharacter(c.characterId);
-    const mood = c.idea ? await moodFor(c.idea, { onStart }) : preset!.mood;
-    const who = await describe(photo, { onStart });
-    const prompt = c.idea ? buildIdeaPrompt(c.idea, await explain(c.idea, { onStart }), who, mood) : buildPrompt(preset!, who);
-    if (!state.items.has(c.id)) return;
-    const png = await runWorkflow({
-      photo,
-      build: (image) => buildWorkflow({ prompt, image, mode: c.mode, seed: randomInt(2 ** 47), realFace: wantsRealFace(c.idea ?? preset!), mood }),
-      onStart,
-      onProgress: (step, steps) => Object.assign(c, { step, steps }),
-    });
-    if (!state.items.has(c.id)) return;
-    if (c.idea && !(await pictureIsFine(png, { onStart }))) throw new EngineError('That picture didn’t turn out right for a family photo booth. Try a different idea.');
-    if (!state.items.has(c.id)) return;
-    const out = await sharp(png).jpeg({ quality: 95, chromaSubsampling: '4:4:4' })
-      .withExif({ IFD0: { ImageDescription: 'AI-generated picture', Software: 'Kirdar / FLUX.2 Klein 4B, Qwen-Image-Edit-2511' } })
-      .toBuffer({ resolveWithObject: true });
-    await writeFile(path.join(dir(c.id), 'result.jpg'), out.data);
-    Object.assign(c, { status: 'done', width: out.info.width, height: out.info.height });
-  } catch (e) {
-    if (!(e instanceof EngineError)) console.error(e);
-    Object.assign(c, { status: 'error', error: e instanceof EngineError ? e.message : 'Something went wrong while making the picture.' });
+  const wanted = () => state.items.has(c.id);
+  for (let problem: unknown; wanted();) {
+    if (problem instanceof Refused || (c.tries ?? 0) >= MAX_TRIES) {
+      Object.assign(c, { status: 'error', error: problem instanceof EngineError ? problem.message : 'Something went wrong while making the picture.' });
+      break;
+    }
+    Object.assign(c, { status: 'running', startedAt: Date.now(), step: 0, tries: (c.tries ?? 0) + 1 });
+    try {
+      await save(c);
+      if (problem) await freeMemory();
+      await engineIdle(wanted);
+      await attempt(c);
+      break;
+    } catch (e) {
+      if (wanted() && !(e instanceof Refused)) console.error(`Picture ${c.id.slice(0, 8)}, try ${c.tries}:`, e instanceof EngineError ? e.message : e);
+      problem = e;
+    }
   }
   c.finishedAt = Date.now();
-  if (state.items.has(c.id)) await save(c).catch(() => {});
+  if (wanted()) await save(c).catch(() => {});
+}
+
+async function attempt(c: Creation) {
+  const onStart = (promptId: string) => {
+    state.promptId = promptId;
+    if (!state.items.has(c.id)) void interrupt(promptId); // Deleted while it was being sent.
+  };
+  if (c.idea && !(await ideaIsFine(c.idea, { onStart }))) throw new Refused('That idea doesn’t suit a family photo booth. Try a different one.');
+  if (!state.items.has(c.id)) return;
+  const photo = await readFile(path.join(dir(c.id), 'photo.jpg'));
+  const preset = findCharacter(c.characterId);
+  const mood = c.idea ? await moodFor(c.idea, { onStart }) : preset!.mood;
+  const who = await describe(photo, { onStart });
+  const prompt = c.idea ? buildIdeaPrompt(c.idea, await explain(c.idea, { onStart }), who, mood) : buildPrompt(preset!, who);
+  if (!state.items.has(c.id)) return;
+  const png = await runWorkflow({
+    photo,
+    build: (image) => buildWorkflow({ prompt, image, mode: c.mode, seed: randomInt(2 ** 47), realFace: wantsRealFace(c.idea ?? preset!), mood }),
+    onStart,
+    onProgress: (step, steps) => Object.assign(c, { step, steps }),
+  });
+  if (!state.items.has(c.id)) return;
+  if (c.idea && !(await pictureIsFine(png, { onStart }))) throw new Refused('That picture didn’t turn out right for a family photo booth. Try a different idea.');
+  if (!state.items.has(c.id)) return;
+  const out = await sharp(png).jpeg({ quality: 95, chromaSubsampling: '4:4:4' })
+    .withExif({ IFD0: { ImageDescription: 'AI-generated picture', Software: 'Kirdar / FLUX.2 Klein 4B, Qwen-Image-Edit-2511' } })
+    .toBuffer({ resolveWithObject: true });
+  await writeFile(path.join(dir(c.id), 'result.jpg'), out.data);
+  Object.assign(c, { status: 'done', width: out.info.width, height: out.info.height });
 }
 
 export async function remove(id: string, owner: string) {

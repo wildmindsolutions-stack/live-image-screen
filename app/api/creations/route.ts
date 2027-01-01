@@ -1,5 +1,5 @@
 import { forward } from '@/lib/cloud';
-import { engineReady } from '@/lib/comfy';
+import { engineExpected } from '@/lib/comfy';
 import { caller } from '@/lib/guard';
 import { create, InputError, isId, list, removeSession } from '@/lib/store';
 
@@ -26,7 +26,7 @@ export async function POST(req: Request) {
   const session = form.get('session');
   const id = form.get('id');
   if (!isId(session) || !(photo instanceof File || isId(sourceId))) return fail('Add a photo first.', 400);
-  if (!(await engineReady())) return fail('The AI engine is off, so pictures can’t be made right now.', 503);
+  if (!(await engineExpected())) return fail('The AI engine is off, so pictures can’t be made right now.', 503);
   try {
     const c = await create({
       id: isId(id) ? id : undefined,
