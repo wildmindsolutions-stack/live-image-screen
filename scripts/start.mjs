@@ -66,7 +66,7 @@ if (await up(`${site}/api/status`)) {
   if (await up(engineUrl)) console.log('AI engine is already on.');
   else {
     console.log('Starting the AI engine...');
-    for (const f of ['kirdar_ask.py', 'kirdar_face.py']) copyFileSync(path.join(root, 'comfy', f), path.join(comfy, 'ComfyUI', 'custom_nodes', f));
+    copyFileSync(path.join(root, 'comfy', 'kirdar_face.py'), path.join(comfy, 'ComfyUI', 'custom_nodes', 'kirdar_face.py'));
     children.push(spawn(path.join(comfy, 'python_embeded', 'python.exe'),
       ['-s', 'ComfyUI/main.py', '--windows-standalone-build', '--disable-auto-launch', '--listen', '127.0.0.1', '--port', '8188', '--cache-lru', '40', '--vram-headroom', '3', '--extra-model-paths-config', 'D:\\ComfyUI\\models-path.yaml'],
       { cwd: comfy, stdio: ['ignore', 'ignore', 'ignore'] }));

@@ -40,12 +40,18 @@ export const buildIdeaPrompt = (idea: string, scene: string, who = 'person', moo
   `The same ${who} from image 1, now dressed as: ${scene}. Replace the whole background of image 1 with a new, detailed place full of the things this idea needs, and replace the clothes with a fitting, family-friendly costume. The picture still shows the same ${who}. ${FACE_RULES} Their expression is ${drawnMood(mood, wantsRealFace(idea))}. ${ART.test(idea) ? 'Use the art style the idea asks for.' : PHOTO} No text, flags or logos.`;
 
 const CLIP = { class_type: 'CLIPLoader', inputs: { clip_name: 'qwen_2.5_vl_7b_fp8_scaled.safetensors', type: 'qwen_image', device: 'default' } };
+/** Typed text must not be able to end its turn and speak for the model. */
+const plain = (text: string) => text.replaceAll('<|', '< |');
 
-/** Asks the language model of the expression step a question with a short answer. See comfy/kirdar_ask.py. */
+/** Asks Qwen3.5 a question with a short answer. `ask` holds the answer. */
 export const buildQuestion = ({ system, question, image, length = 8 }: { system: string; question: string; image?: string; length?: number }) => ({
-  clip: CLIP,
+  clip: { class_type: 'CLIPLoader', inputs: { clip_name: 'qwen3.5_9b_w4a8_gptq.safetensors', type: 'stable_diffusion', device: 'default' } },
   ...(image && { load: { class_type: 'LoadImage', inputs: { image } } }),
-  ask: { class_type: 'KirdarAsk', inputs: { clip: ['clip', 0], system, question, length, ...(image && { image: ['load', 0] }) } },
+  write: {
+    class_type: 'TextGenerateV2',
+    inputs: { clip: ['clip', 0], system_prompt: system, prompt: plain(question), max_length: length, sampling_mode: 'off', thinking: false, ...(image && { 'images.image1': ['load', 0] }) },
+  },
+  ask: { class_type: 'PreviewAny', inputs: { source: ['write', 0] } },
 });
 
 /** Megapixels of the drawn picture. The face step makes it 1.5 times larger on each side. */

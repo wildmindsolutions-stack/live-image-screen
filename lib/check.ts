@@ -20,16 +20,19 @@ export const ideaIsFine = async (idea: string, opts?: Opts) =>
 export const pictureIsFine = async (photo: Buffer, opts?: Opts) =>
   yes(await runQuestion({ ...opts, photo: await small(photo), build: (image) => buildQuestion({ system: PICTURE_RULES, question: 'Is this picture fine?', image }) }));
 
-/** The typed idea as a clear English description, because the picture model does not understand Hindi in English letters. */
+/** The typed idea as a detailed English description, because the picture model does not understand Hindi in English letters. */
 export async function explain(idea: string, opts?: Opts) {
   const answer = await runQuestion({ ...opts, build: () => buildQuestion({
-    system: `You turn a guest's costume idea into one clear English sentence for a picture. Describe the full costume with its typical headwear, then the place with its typical things. Keep everything the idea says. Do not describe the face, hair, age, body, or whether it is a man or a woman. No names of brands. At most 45 words.
-The idea may be in any language, often Hindi in English letters. Hindi ideas mean the traditional Indian version.
-Idea: "ek jadugar jungle mein" -> a magician in a long dark blue robe with gold stars and a tall pointed hat, holding a wooden wand, in a misty forest with old trees, glowing mushrooms and floating lights
-Idea: "dulhan" -> an Indian bride in a red and gold embroidered lehenga with a veil and gold jewellery, in a wedding hall with marigold garlands and warm lights
-Idea: "cricketer" -> a cricketer in a plain blue team uniform with a batting helmet, leg pads and gloves, holding a bat, on a green cricket ground in a full stadium
+    system: `You turn a guest's costume idea into a rich English description for a picture of one person. Write two sentences, 60 to 80 words in total.
+Sentence 1: start with the role from the idea in English, such as "a king in", "a farmer in" or "a vampire in", then the full costume with its colours, fabrics and fine details, the typical headwear, and one thing they hold.
+Sentence 2: start with "Around them is", then the place, with things close by, things far behind, and the natural light of that place and time of day.
+Every person, thing and place that the idea names must be in the description, so a farmer with a tractor has a tractor close by. Nothing covers the face: no mask, eye patch or face paint. Do not describe the face, hair, age, body or expression, or whether it is a man or a woman. No names of brands.
+The picture shows the person from the waist up, so leave out trousers, skirts, boots, shoes and how they stand.
+The idea may be in any language, often Hindi in English letters. Hindi ideas mean the traditional Indian version. For an animal, describe a cosy costume of that animal with a hood.
+Idea: "ek jadugar jungle mein" -> a magician in a long midnight-blue velvet robe embroidered with gold stars and moons, a wide leather belt with small glass bottles, and a tall pointed hat, holding a carved wooden wand. Around them is a misty old forest with mossy roots and glowing mushrooms close by, twisted giant trees and floating lights far behind, and soft green-gold morning light falling through the leaves
+Idea: "dulhan" -> an Indian bride in a deep red silk lehenga with a high-necked, long-sleeved blouse and heavy gold zari embroidery, a sheer red veil with a gold border over the head, layered gold necklaces and red bangles, holding a small bunch of jasmine. Around them is a wedding mandap with marigold garlands and brass lamps close by, draped red and gold cloth and strings of small lights far behind, in warm evening light
 Answer with the description only.`,
-    question: `Idea: "${idea}"`, length: 90 }) });
+    question: `Idea: "${idea}"`, length: 160 }) });
   const text = answer.replace(/^.*->/s, '').replace(/["<>{}|\\\n]/g, ' ').replace(/\s+/g, ' ').replace(/,? in an? [\w -]*style\b/gi, '').replace(/[. ]+$/, '').trim(); // The style is set by the idea itself.
   return text.length > 10 ? text : idea;
 }
@@ -43,7 +46,7 @@ brave = heroes, soldiers, warriors, firefighters
 focused = spies, detectives, scientists, doctors at work, villains, dark or scary scenes
 sly = pirates, tricksters, thieves, cowboys
 confident = pilots, drivers, models, business people, athletes
-warm = teachers, cooks, farmers, weddings, festivals, family scenes
+warm = brides, grooms, weddings (dulhan, dulha, shaadi), teachers, cooks, farmers, festivals, family scenes
 joyful = parties, concerts, dancing, clowns, winning
 wonder = space, magic, fairy tales, discovering places
 Answer with one of these words only: ${Object.keys(MOODS).join(', ')}.`,
