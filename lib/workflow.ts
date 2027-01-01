@@ -1,13 +1,11 @@
 import type { Character, Mood } from './characters.ts';
 
 export type Mode = 'fast' | 'detailed';
-export const STEPS: Record<Mode, number> = { fast: 4, detailed: 40 };
+export const STEPS: Record<Mode, number> = { fast: 4, detailed: 8 };
 
-/** Keeps the face. Worked better in tests than simply asking for "the same face". */
+/** Short and without naming beards or moles: FLUX.2 tends to draw whatever is named, also on people who have none. */
 const FACE_RULES =
-  'Waist-up portrait, same camera distance and head size as Picture 1. Change only the clothes, headwear and background. Add nothing to the face and take nothing away from it, so everything they wear on the face stays. ' +
-  'Keep the head, face width, cheeks, jaw, eyes, nose, mouth, facial hair, hair, skin tone and age identical to Picture 1. ' +
-  'The face is fully visible. Fully clothed.';
+  'Waist-up portrait, facing the camera, at the same distance as image 1. Keep the face, hair, skin tone, age and everything worn on the face exactly as in image 1. The whole face can be seen. Modest clothes with a high neckline.';
 const PHOTO =
   'Photorealistic, unedited photo in natural light. The same light falls on the face, the clothes and the background, with the direction and colour it has in this place, soft real shadows and true skin colour. No studio flash, no glow around the person, no HDR look.';
 
@@ -27,52 +25,59 @@ const buildMoodPrompt = (mood: Mood) =>
   'and keep the head position, head size, camera, light, clothes and background identical to Picture 1. Photorealistic photo.';
 const ART = /paint|sketch|draw|cartoon|anime|comic|manga|pixel|watercolou?r|illustrat|clay|statue|\b3d\b|pixar|ghibli|poster/i;
 
-export const buildPrompt = (c: Character) => `Dress the person in Picture 1 as ${c.look}, ${c.scene}. ${FACE_RULES} Their expression is ${MOODS[c.mood]}. ${c.style ?? PHOTO} No text, flags or logos.`;
+/** `who` is what the photo shows, such as "man with a short beard". Without it the model sometimes swaps men and women. */
+export const buildPrompt = (c: Character, who = 'person') =>
+  `The same ${who} from image 1, now dressed as ${c.look}, ${c.scene}. ${FACE_RULES} Their expression is ${MOODS[c.mood]}. ${c.style ?? PHOTO} No text, flags or logos.`;
 
 /** Painted and drawn styles need a drawn face. All others get the guest's real face from the photo. */
 export const wantsRealFace = (of: Character | string) => (typeof of === 'string' ? !ART.test(of) : !of.style);
 
-/** For an idea the guest typed. `who` is what the photo shows, such as "man with a short beard", because some ideas make the model swap men and women. */
-export const buildIdeaPrompt = (idea: string, who = 'person', mood: Mood = 'confident') =>
-  `Dress the ${who} in Picture 1 as: ${idea}. The result still shows the same ${who}. Give them a fitting, modest, family-friendly costume and a detailed matching background. ${FACE_RULES} Their expression is ${MOODS[mood]}. ${ART.test(idea) ? 'Use the art style the idea asks for.' : PHOTO} No text, flags or logos.`;
+/** For an idea the guest typed. `scene` is the same idea as a full English description. */
+export const buildIdeaPrompt = (idea: string, scene: string, who = 'person', mood: Mood = 'confident') =>
+  `The same ${who} from image 1, now dressed as: ${scene}. Replace the whole background of image 1 with a new, detailed place full of the things this idea needs, and replace the clothes with a fitting, family-friendly costume. The picture still shows the same ${who}. ${FACE_RULES} Their expression is ${MOODS[mood]}. ${ART.test(idea) ? 'Use the art style the idea asks for.' : PHOTO} No text, flags or logos.`;
 
 const CLIP = { class_type: 'CLIPLoader', inputs: { clip_name: 'qwen_2.5_vl_7b_fp8_scaled.safetensors', type: 'qwen_image', device: 'default' } };
 
-/** Asks the language model that the picture model already uses a YES or NO question. See comfy/kirdar_ask.py. */
-export const buildQuestion = ({ system, question, image }: { system: string; question: string; image?: string }) => ({
+/** Asks the language model of the expression step a question with a short answer. See comfy/kirdar_ask.py. */
+export const buildQuestion = ({ system, question, image, length = 8 }: { system: string; question: string; image?: string; length?: number }) => ({
   clip: CLIP,
   ...(image && { load: { class_type: 'LoadImage', inputs: { image } } }),
-  ask: { class_type: 'KirdarAsk', inputs: { clip: ['clip', 0], system, question, ...(image && { image: ['load', 0] }) } },
+  ask: { class_type: 'KirdarAsk', inputs: { clip: ['clip', 0], system, question, length, ...(image && { image: ['load', 0] }) } },
 });
 
-/** The Qwen-Image-Edit-2511 job in ComfyUI's API format. `image` is the uploaded file name. */
+/** Megapixels of the drawn picture. The face step makes it 1.5 times larger on each side. */
+const SIZE: Record<Mode, number> = { fast: 1, detailed: 1.7 };
+
+/**
+ * The job in ComfyUI's API format. `image` is the uploaded file name.
+ * FLUX.2 Klein draws the character and the place. Qwen-Image-Edit only changes the expression on a close-up, because
+ * in tests FLUX.2 changed the person there (it removed beards and added them to women).
+ */
 export function buildWorkflow({ prompt, image, mode, seed, realFace, mood }: { prompt: string; image?: string; mode: Mode; seed: number; realFace?: boolean; mood?: Mood }) {
-  const fast = mode === 'fast';
-  const encode = (text: string, picture = image && 'scale') => ({ class_type: 'TextEncodeQwenImageEditPlus', inputs: { clip: ['clip', 0], vae: ['vae', 0], prompt: text, ...(picture && { image1: [picture, 0] }) } });
-  const quick = fast || mood; // The expression always takes the 4-step way, it is a small change.
-  const model = (from: string, name = '') => ({
-    [`${name}shift`]: { class_type: 'ModelSamplingAuraFlow', inputs: { model: [from, 0], shift: 3.1 } },
-    [`${name}norm`]: { class_type: 'CFGNorm', inputs: { model: [`${name}shift`, 0], strength: 1 } },
-  });
+  const reference = (conditioning: string) => ({ class_type: 'ReferenceLatent', inputs: { conditioning: [conditioning, 0], latent: ['latent', 0] } });
+  const askMood = (text: string) => ({ class_type: 'TextEncodeQwenImageEditPlus', inputs: { clip: ['moodClip', 0], vae: ['moodVae', 0], prompt: text, image1: ['close', 0] } });
+  const width = image ? ['size', 0] : 896;
+  const height = image ? ['size', 1] : 1152;
   return {
-    unet: { class_type: 'UNETLoader', inputs: { unet_name: 'qwen_image_edit_2511_int8_convrot.safetensors', weight_dtype: 'default' } },
-    clip: CLIP,
-    vae: { class_type: 'VAELoader', inputs: { vae_name: 'qwen_image_vae.safetensors' } },
-    ...(quick && { lora: { class_type: 'LoraLoaderModelOnly', inputs: { model: ['unet', 0], lora_name: 'Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors', strength_model: 1 } } }),
-    ...model(fast ? 'lora' : 'unet'),
-    ...(image
-      ? {
-          load: { class_type: 'LoadImage', inputs: { image } },
-          scale: { class_type: 'FluxKontextImageScale', inputs: { image: ['load', 0] } },
-          latent: { class_type: 'VAEEncode', inputs: { pixels: ['scale', 0], vae: ['vae', 0] } },
-        }
-      : { latent: { class_type: 'EmptySD3LatentImage', inputs: { width: 896, height: 1152, batch_size: 1 } } }),
-    pos: encode(prompt),
-    neg: encode(''),
-    sample: {
-      class_type: 'KSampler',
-      inputs: { model: ['norm', 0], positive: ['pos', 0], negative: ['neg', 0], latent_image: ['latent', 0], seed, steps: STEPS[mode], cfg: fast ? 1 : 4, sampler_name: 'euler', scheduler: 'simple', denoise: 1 },
-    },
+    unet: { class_type: 'UNETLoader', inputs: { unet_name: 'flux-2-klein-4b.safetensors', weight_dtype: 'default' } },
+    clip: { class_type: 'CLIPLoader', inputs: { clip_name: 'qwen_3_4b.safetensors', type: 'flux2', device: 'default' } },
+    vae: { class_type: 'VAELoader', inputs: { vae_name: 'flux2-vae.safetensors' } },
+    pos: { class_type: 'CLIPTextEncode', inputs: { clip: ['clip', 0], text: prompt } },
+    neg: { class_type: 'ConditioningZeroOut', inputs: { conditioning: ['pos', 0] } },
+    ...(image && {
+      load: { class_type: 'LoadImage', inputs: { image } },
+      scale: { class_type: 'ImageScaleToTotalPixels', inputs: { image: ['load', 0], upscale_method: 'lanczos', megapixels: SIZE[mode], resolution_steps: 16 } },
+      size: { class_type: 'GetImageSize', inputs: { image: ['scale', 0] } },
+      latent: { class_type: 'VAEEncode', inputs: { pixels: ['scale', 0], vae: ['vae', 0] } },
+      posPhoto: reference('pos'),
+      negPhoto: reference('neg'),
+    }),
+    guide: { class_type: 'CFGGuider', inputs: { model: ['unet', 0], positive: [image ? 'posPhoto' : 'pos', 0], negative: [image ? 'negPhoto' : 'neg', 0], cfg: 1 } },
+    noise: { class_type: 'RandomNoise', inputs: { noise_seed: seed } },
+    sampler: { class_type: 'KSamplerSelect', inputs: { sampler_name: 'euler' } },
+    sigmas: { class_type: 'Flux2Scheduler', inputs: { steps: STEPS[mode], width, height } },
+    empty: { class_type: 'EmptyFlux2LatentImage', inputs: { width, height, batch_size: 1 } },
+    sample: { class_type: 'SamplerCustomAdvanced', inputs: { noise: ['noise', 0], guider: ['guide', 0], sampler: ['sampler', 0], sigmas: ['sigmas', 0], latent_image: ['empty', 0] } },
     decode: { class_type: 'VAEDecode', inputs: { samples: ['sample', 0], vae: ['vae', 0] } },
     // Puts the face from the photo onto the drawn one and makes the picture 1.5 times larger. See comfy/kirdar_face.py.
     ...(image && realFace && {
@@ -82,15 +87,20 @@ export function buildWorkflow({ prompt, image, mode, seed, realFace, mood }: { p
     // Gives a close-up of the real face the expression that suits the scene.
     ...(image && realFace && mood && {
       close: { class_type: 'KirdarClose', inputs: { face_model: ['faces', 0], photo: ['load', 0], size: 768 } },
-      ...(!fast && model('lora', 'mood')),
-      moodLatent: { class_type: 'VAEEncode', inputs: { pixels: ['close', 0], vae: ['vae', 0] } },
-      moodPos: encode(buildMoodPrompt(mood), 'close'),
-      moodNeg: encode('', 'close'),
+      moodUnet: { class_type: 'UNETLoader', inputs: { unet_name: 'qwen_image_edit_2511_int8_convrot.safetensors', weight_dtype: 'default' } },
+      moodLora: { class_type: 'LoraLoaderModelOnly', inputs: { model: ['moodUnet', 0], lora_name: 'Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors', strength_model: 1 } },
+      moodShift: { class_type: 'ModelSamplingAuraFlow', inputs: { model: ['moodLora', 0], shift: 3.1 } },
+      moodNorm: { class_type: 'CFGNorm', inputs: { model: ['moodShift', 0], strength: 1 } },
+      moodClip: CLIP,
+      moodVae: { class_type: 'VAELoader', inputs: { vae_name: 'qwen_image_vae.safetensors' } },
+      moodLatent: { class_type: 'VAEEncode', inputs: { pixels: ['close', 0], vae: ['moodVae', 0] } },
+      moodPos: askMood(buildMoodPrompt(mood)),
+      moodNeg: askMood(''),
       moodSample: {
         class_type: 'KSampler',
-        inputs: { model: [fast ? 'norm' : 'moodnorm', 0], positive: ['moodPos', 0], negative: ['moodNeg', 0], latent_image: ['moodLatent', 0], seed, steps: STEPS.fast, cfg: 1, sampler_name: 'euler', scheduler: 'simple', denoise: 1 },
+        inputs: { model: ['moodNorm', 0], positive: ['moodPos', 0], negative: ['moodNeg', 0], latent_image: ['moodLatent', 0], seed, steps: 4, cfg: 1, sampler_name: 'euler', scheduler: 'simple', denoise: 1 },
       },
-      moodDecode: { class_type: 'VAEDecode', inputs: { samples: ['moodSample', 0], vae: ['vae', 0] } },
+      moodDecode: { class_type: 'VAEDecode', inputs: { samples: ['moodSample', 0], vae: ['moodVae', 0] } },
     }),
     // PreviewImage writes to ComfyUI's temp folder only, so nothing piles up in its output folder.
     save: { class_type: 'PreviewImage', inputs: { images: [image && realFace ? 'place' : 'decode', 0] } },

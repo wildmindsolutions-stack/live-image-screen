@@ -20,6 +20,20 @@ export const ideaIsFine = async (idea: string, opts?: Opts) =>
 export const pictureIsFine = async (photo: Buffer, opts?: Opts) =>
   yes(await runQuestion({ ...opts, photo: await small(photo), build: (image) => buildQuestion({ system: PICTURE_RULES, question: 'Is this picture fine?', image }) }));
 
+/** The typed idea as a clear English description, because the picture model does not understand Hindi in English letters. */
+export async function explain(idea: string, opts?: Opts) {
+  const answer = await runQuestion({ ...opts, build: () => buildQuestion({
+    system: `You turn a guest's costume idea into one clear English sentence for a picture. Describe the full costume with its typical headwear, then the place with its typical things. Keep everything the idea says. Do not describe the face, hair, age, body, or whether it is a man or a woman. No names of brands. At most 45 words.
+The idea may be in any language, often Hindi in English letters. Hindi ideas mean the traditional Indian version.
+Idea: "ek jadugar jungle mein" -> a magician in a long dark blue robe with gold stars and a tall pointed hat, holding a wooden wand, in a misty forest with old trees, glowing mushrooms and floating lights
+Idea: "dulhan" -> an Indian bride in a red and gold embroidered lehenga with a veil and gold jewellery, in a wedding hall with marigold garlands and warm lights
+Idea: "cricketer" -> a cricketer in a plain blue team uniform with a batting helmet, leg pads and gloves, holding a bat, on a green cricket ground in a full stadium
+Answer with the description only.`,
+    question: `Idea: "${idea}"`, length: 90 }) });
+  const text = answer.replace(/^.*->/s, '').replace(/["<>{}|\\\n]/g, ' ').replace(/\s+/g, ' ').replace(/,? in an? [\w -]*style\b/gi, '').replace(/[. ]+$/, '').trim(); // The style is set by the idea itself.
+  return text.length > 10 ? text : idea;
+}
+
 /** The expression that suits a typed idea. */
 export async function moodFor(idea: string, opts?: Opts): Promise<Mood> {
   const answer = await runQuestion({ ...opts, build: () => buildQuestion({

@@ -3,7 +3,7 @@ import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promi
 import path from 'node:path';
 import sharp from 'sharp';
 import { findCharacter } from './characters';
-import { describe, moodFor, ideaIsFine, pictureIsFine } from './check';
+import { describe, explain, moodFor, ideaIsFine, pictureIsFine } from './check';
 import { EngineError, interrupt, runWorkflow } from './comfy';
 import type { Creation } from './types';
 import { buildIdeaPrompt, buildPrompt, buildWorkflow, type Mode, STEPS, wantsRealFace } from './workflow';
@@ -138,7 +138,8 @@ async function make(c: Creation) {
     const photo = await readFile(path.join(dir(c.id), 'photo.jpg'));
     const preset = findCharacter(c.characterId);
     const mood = c.idea ? await moodFor(c.idea, { onStart }) : preset!.mood;
-    const prompt = c.idea ? buildIdeaPrompt(c.idea, await describe(photo, { onStart }), mood) : buildPrompt(preset!);
+    const who = await describe(photo, { onStart });
+    const prompt = c.idea ? buildIdeaPrompt(c.idea, await explain(c.idea, { onStart }), who, mood) : buildPrompt(preset!, who);
     if (!state.items.has(c.id)) return;
     const png = await runWorkflow({
       photo,
@@ -150,7 +151,7 @@ async function make(c: Creation) {
     if (c.idea && !(await pictureIsFine(png, { onStart }))) throw new EngineError('That picture didn’t turn out right for a family photo booth. Try a different idea.');
     if (!state.items.has(c.id)) return;
     const out = await sharp(png).jpeg({ quality: 95, chromaSubsampling: '4:4:4' })
-      .withExif({ IFD0: { ImageDescription: 'AI-generated picture', Software: 'Kirdar / Qwen-Image-Edit-2511' } })
+      .withExif({ IFD0: { ImageDescription: 'AI-generated picture', Software: 'Kirdar / FLUX.2 Klein 4B, Qwen-Image-Edit-2511' } })
       .toBuffer({ resolveWithObject: true });
     await writeFile(path.join(dir(c.id), 'result.jpg'), out.data);
     Object.assign(c, { status: 'done', width: out.info.width, height: out.info.height });

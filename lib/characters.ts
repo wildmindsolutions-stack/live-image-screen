@@ -49,7 +49,7 @@ export const characters: Character[] = [
     look: 'a racing driver in a plain red and white racing suit without any logos, holding a plain white helmet under one arm',
     scene: 'in a race track pit lane at sunset', mood: 'confident', busy: ['Warming the tyres', 'Checking the engine', 'Waiting for green'], words: 'car race sport speed formula' },
   { id: 'painting', name: 'Oil painting', as: 'a classic oil painting', tagline: 'A portrait for the museum',
-    look: 'the subject of a classical portrait in elegant emerald green silk clothes that suit them',
+    look: 'the subject of a classical portrait in elegant, high-necked emerald green silk clothes that suit them',
     scene: 'against a dark, warm studio background', mood: 'proud', busy: ['Stretching the canvas', 'Mixing the colours', 'Adding the last stroke'], words: 'art portrait museum canvas classic royal',
     style: 'A classical oil painting on canvas with visible brush strokes and soft candle light.' },
   { id: 'neon', name: 'Neon city', as: 'someone from a city of the future', tagline: 'Glowing streets, year 2099',

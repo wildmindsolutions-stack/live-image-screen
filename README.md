@@ -3,7 +3,7 @@
 Take a photo, pick a character or type any idea, and get a picture of yourself as that character. Everything runs on this PC.
 
 - **Start:** double-click `Start.bat`, then use http://localhost:3200. Keep the window open. Close it to stop.
-- **Needs:** ComfyUI and the Qwen-Image-Edit-2511 files in `D:\ComfyUI`.
+- **Needs:** ComfyUI and these models in `D:\ComfyUI`. FLUX.2 Klein 4B (Apache 2.0) draws the picture: `flux-2-klein-4b`, `qwen_3_4b` and `flux2-vae` from `Comfy-Org/flux2-klein-4B` on Hugging Face. Qwen-Image-Edit-2511 changes the expression, because FLUX.2 changed the person there. The engine keeps 3 GB of graphics memory free (`--vram-headroom`). Without that, switching between the two models can get stuck.
 - **Add a character:** copy a block in `lib/characters.ts`, change the text, run `npm run previews <id>` while ComfyUI is on, then start the app again.
 - **Real face:** after the AI makes the picture, `comfy/kirdar_face.py` puts the guest's own face from the photo onto it, with the light of the new scene. Painted and cartoon styles keep the drawn face. It needs `detection/mediapipe_face_fp32.safetensors` (from `Comfy-Org/mediapipe` on Hugging Face) in the models folder.
 - **Expression:** each character has a `mood` in `lib/characters.ts`, and the AI picks one for typed ideas. The expression is changed on a large close-up of the real face first, so the person stays the same. The moods are described in `MOODS` in `lib/workflow.ts`. Photos with several people keep their own expressions.

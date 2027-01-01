@@ -45,15 +45,18 @@ def _blur(a, sigma):
     return x[:, 0].permute(1, 2, 0).numpy()
 
 
-def _outline(lm, ring):
-    """The face from just above the eyebrows to the chin. The forehead stays as drawn, because a hat may cover it."""
+def _outline(lm, ring, drawn):
+    """The face from just above the eyebrows to the chin. The forehead stays as drawn, because a hat may cover it.
+
+    `drawn` is the drawn face in the same place. Its eyebrows can sit higher than the real ones and must be covered too."""
     up = lm[BROWS].mean(0) - lm[CHIN]
     height = np.linalg.norm(up)
     up = up / height
     pts = lm[ring] - lm[CHIN]
     along = pts @ up
     top = (lm[BROWS] - lm[CHIN]) @ up
-    limit = top.max() + 0.05 * height
+    above = ((drawn[BROWS] - lm[CHIN]) @ up).max()
+    limit = min(max(top.max(), above), top.max() + 0.15 * height) + 0.05 * height
     pts = pts - np.maximum(along - limit, 0)[:, None] * up
     pts = pts + lm[CHIN]
     middle = pts.mean(0)
@@ -66,7 +69,7 @@ def _place(photo, out, src, dst, ring, light):
     logging.info(f"[kirdar] face scale {np.sqrt(abs(np.linalg.det(m))):.2f}, off by {off / eyes:.3f} of the eye distance")
     if off > LIMIT * eyes:
         return out  # The new face looks another way, so the real one would sit wrong.
-    outline = _outline(src, ring) @ m.T + t
+    outline = _outline(src, ring, (dst - t) @ np.linalg.inv(m).T) @ m.T + t
     width = np.ptp(outline[:, 0])
     pad = int(width * 0.6)
     h, w = out.shape[:2]

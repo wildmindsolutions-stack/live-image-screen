@@ -22,7 +22,7 @@ class KirdarAsk:
     def INPUT_TYPES(cls):
         return {
             "required": {"clip": ("CLIP",), "system": ("STRING", {"multiline": True}), "question": ("STRING", {"multiline": True})},
-            "optional": {"image": ("IMAGE",)},
+            "optional": {"image": ("IMAGE",), "length": ("INT", {"default": 8, "min": 1, "max": 200})},
         }
 
     RETURN_TYPES = ()
@@ -30,13 +30,13 @@ class KirdarAsk:
     OUTPUT_NODE = True
     CATEGORY = "kirdar"
 
-    def ask(self, clip, system, question, image=None):
+    def ask(self, clip, system, question, image=None, length=8):
         # Typed text must not be able to end its turn and speak for the model.
         clean = lambda s: s.replace("<|", "< |")
         picture = "" if image is None else "<|vision_start|><|image_pad|><|vision_end|>"
         text = f"<|im_start|>system\n{clean(system)}<|im_end|>\n<|im_start|>user\n{picture}{clean(question)}<|im_end|>\n<|im_start|>assistant\n"
         tokens = clip.tokenize(text, images=[] if image is None else [image[:1, :, :, :3]])
-        ids = clip.generate(tokens, do_sample=False, max_length=8)
+        ids = clip.generate(tokens, do_sample=False, max_length=length)
         return {"ui": {"text": [clip.decode(ids)]}}
 
 

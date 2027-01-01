@@ -10,8 +10,8 @@ import PhotoDialog from './PhotoDialog';
 import Result from './Result';
 
 const MODES: { id: Mode; name: string; note: string }[] = [
-  { id: 'fast', name: 'Fast', note: 'About 15 seconds' },
-  { id: 'detailed', name: 'Detailed', note: 'About 2 minutes, softer light' },
+  { id: 'fast', name: 'Fast', note: 'About 25 seconds' },
+  { id: 'detailed', name: 'Detailed', note: 'About 40 seconds, finer details' },
 ];
 /** What to become: a ready character, or the guest's own words. */
 type Wish = Character | { idea: string };

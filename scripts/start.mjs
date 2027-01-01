@@ -68,7 +68,7 @@ if (await up(`${site}/api/status`)) {
     console.log('Starting the AI engine...');
     for (const f of ['kirdar_ask.py', 'kirdar_face.py']) copyFileSync(path.join(root, 'comfy', f), path.join(comfy, 'ComfyUI', 'custom_nodes', f));
     children.push(spawn(path.join(comfy, 'python_embeded', 'python.exe'),
-      ['-s', 'ComfyUI/main.py', '--windows-standalone-build', '--disable-auto-launch', '--listen', '127.0.0.1', '--port', '8188', '--cache-lru', '40', '--extra-model-paths-config', 'D:\\ComfyUI\\models-path.yaml'],
+      ['-s', 'ComfyUI/main.py', '--windows-standalone-build', '--disable-auto-launch', '--listen', '127.0.0.1', '--port', '8188', '--cache-lru', '40', '--vram-headroom', '3', '--extra-model-paths-config', 'D:\\ComfyUI\\models-path.yaml'],
       { cwd: comfy, stdio: ['ignore', 'ignore', 'ignore'] }));
     console.log((await waitFor(engineUrl, 120)) ? 'AI engine is on.' : 'The AI engine did not start. The page will open, but pictures will not work.');
   }
