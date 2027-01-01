@@ -3,7 +3,7 @@ import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promi
 import path from 'node:path';
 import sharp from 'sharp';
 import { findCharacter } from './characters';
-import { describe, ideaIsFine, pictureIsFine } from './check';
+import { describe, moodFor, ideaIsFine, pictureIsFine } from './check';
 import { EngineError, interrupt, runWorkflow } from './comfy';
 import type { Creation } from './types';
 import { buildIdeaPrompt, buildPrompt, buildWorkflow, type Mode, STEPS, wantsRealFace } from './workflow';
@@ -136,11 +136,13 @@ async function make(c: Creation) {
     if (c.idea && !(await ideaIsFine(c.idea, { onStart }))) throw new EngineError('That idea doesn’t suit a family photo booth. Try a different one.');
     if (!state.items.has(c.id)) return;
     const photo = await readFile(path.join(dir(c.id), 'photo.jpg'));
-    const prompt = c.idea ? buildIdeaPrompt(c.idea, await describe(photo, { onStart })) : buildPrompt(findCharacter(c.characterId)!);
+    const preset = findCharacter(c.characterId);
+    const mood = c.idea ? await moodFor(c.idea, { onStart }) : preset!.mood;
+    const prompt = c.idea ? buildIdeaPrompt(c.idea, await describe(photo, { onStart }), mood) : buildPrompt(preset!);
     if (!state.items.has(c.id)) return;
     const png = await runWorkflow({
       photo,
-      build: (image) => buildWorkflow({ prompt, image, mode: c.mode, seed: randomInt(2 ** 47), realFace: wantsRealFace(c.idea ?? findCharacter(c.characterId)!) }),
+      build: (image) => buildWorkflow({ prompt, image, mode: c.mode, seed: randomInt(2 ** 47), realFace: wantsRealFace(c.idea ?? preset!), mood }),
       onStart,
       onProgress: (step, steps) => Object.assign(c, { step, steps }),
     });

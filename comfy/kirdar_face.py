@@ -2,7 +2,8 @@
 
 The picture model redraws the face from a small copy of the photo, which changes it a little every time. This step
 finds the face in both pictures, moves, turns and scales the real one onto the drawn one, gives it the light of the
-new scene and blends the edge. scripts/start.mjs copies this file to ComfyUI/custom_nodes.
+new scene and blends the edge. KirdarClose cuts out a large close-up first, so the AI can change only the expression
+on it and lose very little of the person. scripts/start.mjs copies this file to ComfyUI/custom_nodes.
 """
 import logging
 
@@ -15,8 +16,11 @@ from comfy_extras.nodes_mediapipe import _image_to_uint8, _ordered_rings
 
 # Points that move little with the expression: eye corners, pupils, bridge and base of the nose, mouth corners.
 FIT = [33, 133, 362, 263, 468, 473, 168, 6, 1, 2, 61, 291]
+# Points that an expression does not move: eye corners and nose, then the pupils.
+STIFF = [33, 133, 362, 263, 168, 6, 1, 2, 468, 473]
 BROWS = [70, 63, 105, 66, 107, 336, 296, 334, 293, 300]
 CHIN = 152
+LIMIT = 0.16  # Above this the two faces look in different directions, in eye distances.
 
 
 def _fit(src, dst):
@@ -60,7 +64,7 @@ def _place(photo, out, src, dst, ring, light):
     m, t, off = _fit(src[FIT], dst[FIT])
     eyes = np.linalg.norm(dst[468] - dst[473])
     logging.info(f"[kirdar] face scale {np.sqrt(abs(np.linalg.det(m))):.2f}, off by {off / eyes:.3f} of the eye distance")
-    if off > 0.16 * eyes:
+    if off > LIMIT * eyes:
         return out  # The new face looks another way, so the real one would sit wrong.
     outline = _outline(src, ring) @ m.T + t
     width = np.ptp(outline[:, 0])
@@ -112,6 +116,51 @@ def _closer(out, lm, enlarge):
     return out[y0 : y0 + ch, x0 : x0 + cw].copy()
 
 
+def _find(face_model, a):
+    return max((face_model.detect_batch([a], num_faces=8, score_thresh=0.5, variant=v)[0] for v in ("short", "full")), key=len)
+
+
+def _main(faces):
+    """Leaves out the people far behind."""
+    size = lambda f: np.ptp(f["landmarks_xy"][:, 1])
+    return [f for f in faces if size(f) > 0.4 * max(map(size, faces))]
+
+
+def _off(a, b):
+    """How differently two faces are shaped or turned, in eye distances."""
+    a, b = (f["landmarks_xy"].astype(float) for f in (a, b))
+    return _fit(a[FIT], b[FIT])[2] / np.linalg.norm(b[468] - b[473])
+
+
+class KirdarClose:
+    """A square close-up of the largest face."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"face_model": ("FACE_DETECTION_MODEL",), "photo": ("IMAGE",), "size": ("INT", {"default": 768, "min": 256, "max": 1536, "step": 16})}}
+
+    RETURN_TYPES = ("IMAGE",)
+    FUNCTION = "cut"
+    CATEGORY = "kirdar"
+
+    def cut(self, face_model, photo, size):
+        ph = _image_to_uint8(photo[:1])[0]
+        h, w = ph.shape[:2]
+        faces = _main(_find(face_model, ph))
+        if faces:
+            lm = max((f["landmarks_xy"] for f in faces), key=lambda p: np.ptp(p[:, 1]))
+            (x, y), half = (lm.min(0) + lm.max(0)) / 2, np.ptp(lm[:, 1])
+        else:
+            x, y, half = w / 2, h / 2, min(w, h) / 2
+        half = int(max(half, 32))
+        x0, y0 = int(x) - half, int(y - half * 0.1) - half
+        pad = [max(0, -y0), max(0, y0 + 2 * half - h)], [max(0, -x0), max(0, x0 + 2 * half - w)], [0, 0]
+        x0, y0 = x0 + pad[1][0], y0 + pad[0][0]
+        cut = np.pad(ph, pad, mode="edge")[y0 : y0 + 2 * half, x0 : x0 + 2 * half]
+        out = np.asarray(Image.fromarray(cut).resize((size, size), Image.Resampling.LANCZOS), np.float32)
+        return (torch.from_numpy(out / 255)[None],)
+
+
 class KirdarFace:
     @classmethod
     def INPUT_TYPES(cls):
@@ -122,20 +171,29 @@ class KirdarFace:
                 "picture": ("IMAGE",),
                 "enlarge": ("FLOAT", {"default": 1.5, "min": 1.0, "max": 2.0, "step": 0.1}),
                 "light": ("FLOAT", {"default": 0.9, "min": 0.0, "max": 1.0, "step": 0.05}),
-            }
+            },
+            "optional": {"close": ("IMAGE",)},  # The close-up with the new expression.
         }
 
     RETURN_TYPES = ("IMAGE",)
     FUNCTION = "place"
     CATEGORY = "kirdar"
 
-    def place(self, face_model, photo, picture, enlarge, light):
+    def place(self, face_model, photo, picture, enlarge, light, close=None):
         ph, pic = _image_to_uint8(photo[:1])[0], _image_to_uint8(picture[:1])[0]
-        find = lambda a: max((face_model.detect_batch([a], num_faces=8, score_thresh=0.5, variant=v)[0] for v in ("short", "full")), key=len)
         out = np.asarray(Image.fromarray(pic).resize((round(pic.shape[1] * enlarge), round(pic.shape[0] * enlarge)), Image.Resampling.LANCZOS))
-        size = lambda f: np.ptp(f["landmarks_xy"][:, 1])
-        main = lambda faces: [f for f in faces if size(f) > 0.4 * max(map(size, faces))]  # Not the people far behind.
-        real, drawn = main(find(ph)), main(find(pic))
+        real, drawn = _main(_find(face_model, ph)), _find(face_model, pic)
+        # Armour or leaves can look like a face. Only a shape that fits a real one counts.
+        drawn = _main([d for d in drawn if any(_off(r, d) < LIMIT for r in real)])
+        if close is not None and len(real) == 1:  # A group keeps the expressions from the photo.
+            cl = _image_to_uint8(close[:1])[0]
+            found = _main(_find(face_model, cl))
+            if len(found) == 1:
+                a, b = (f["landmarks_xy"].astype(float)[STIFF] for f in (real[0], found[0]))
+                off = _fit(a, b)[2] / np.linalg.norm(b[-1] - b[-2])
+                logging.info(f"[kirdar] the new expression moved the eyes and nose by {off:.3f} of the eye distance")
+                if off < 0.07:  # More than this and it is no longer quite the same person.
+                    ph, real = cl, found
         ring = _ordered_rings(face_model.connection_sets["face_oval"])[0]
         middle = lambda f, a: f["landmarks_xy"].mean(0) / [a.shape[1], a.shape[0]]
         logging.info(f"[kirdar] faces in the photo: {len(real)}, in the picture: {len(drawn)}")
@@ -157,4 +215,4 @@ class KirdarFace:
         return (torch.from_numpy(out.astype(np.float32) / 255)[None],)
 
 
-NODE_CLASS_MAPPINGS = {"KirdarFace": KirdarFace}
+NODE_CLASS_MAPPINGS = {"KirdarFace": KirdarFace, "KirdarClose": KirdarClose}
