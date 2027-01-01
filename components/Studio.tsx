@@ -1,6 +1,6 @@
 'use client';
 import { ArrowUp, Camera, Check, ChevronDown, CircleAlert, Menu, Moon, Plus, Shuffle, Sparkles, Sun, Trash2, X } from 'lucide-react';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { type Character, characters, findCharacter, findIdeas } from '@/lib/characters';
 import type { Creation } from '@/lib/types';
 import type { Mode } from '@/lib/workflow';
@@ -8,6 +8,7 @@ import ArDialog from './ArDialog';
 import Mask from './Mask';
 import PhotoDialog from './PhotoDialog';
 import Result from './Result';
+import { useCreations } from './useCreations';
 
 const MODES: { id: Mode; name: string; note: string }[] = [
   { id: 'fast', name: 'Fast', note: 'About 25 seconds' },
@@ -15,26 +16,10 @@ const MODES: { id: Mode; name: string; note: string }[] = [
 ];
 /** What to become: a ready character, or the guest's own words. */
 type Wish = Character | { idea: string };
-const active = (c: Creation) => c.status === 'queued' || c.status === 'running';
-
-/** Vercel accepts uploads up to 4.5 MB, and the AI uses 2048 pixels at most, so large photos are made smaller first. */
-async function shrink(blob: Blob) {
-  if (blob.size < 3_000_000) return blob;
-  try {
-    const bmp = await createImageBitmap(blob);
-    const k = Math.min(1, 2048 / Math.max(bmp.width, bmp.height));
-    const canvas = Object.assign(document.createElement('canvas'), { width: Math.round(bmp.width * k), height: Math.round(bmp.height * k) });
-    canvas.getContext('2d')!.drawImage(bmp, 0, 0, canvas.width, canvas.height);
-    bmp.close();
-    return await new Promise<Blob>((ok) => canvas.toBlob((b) => ok(b ?? blob), 'image/jpeg', 0.94));
-  } catch {
-    return blob;
-  }
-}
 
 /** `cloud` is true on the public website, where the pictures are made by a PC somewhere else. */
 export default function Studio({ cloud }: { cloud: boolean }) {
-  const [items, setItems] = useState<Creation[]>([]);
+  const { items, outgoing, loaded, send, again, keep, remove, photoOf } = useCreations(cloud);
   const [session, setSession] = useState<string | null>(null);
   const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
   const [picked, setPicked] = useState<Character | null>(null);
@@ -42,34 +27,30 @@ export default function Studio({ cloud }: { cloud: boolean }) {
   const [ar, setAr] = useState(false);
   const [mode, setMode] = useState<Mode>('fast');
   const [dialog, setDialog] = useState<{ file?: File } | null>(null);
-  const [sending, setSending] = useState(false);
-  const [error, setError] = useState('');
   const [engine, setEngine] = useState<boolean | null>(null);
   const [rail, setRail] = useState(true);
   const [dropping, setDropping] = useState(false);
   const end = useRef<HTMLDivElement>(null);
 
-  const refresh = useCallback(async () => {
-    const res = await fetch('/api/creations').catch(() => null);
-    if (res?.ok) setItems(await res.json());
-  }, []);
-
   useEffect(() => {
-    void refresh();
-    const check = () => { if (!document.hidden) void fetch('/api/status').then((r) => r.json()).then((s) => setEngine(s.ready === true)).catch(() => setEngine(false)); };
-    check();
-    const t = setInterval(check, cloud ? 30_000 : 10_000);
+    let misses = 0;
+    let t: ReturnType<typeof setTimeout>;
+    // One missed answer can be a weak connection, so the engine counts as off only after two.
+    const check = async () => {
+      clearTimeout(t);
+      if (document.hidden) return;
+      const on = await fetch('/api/status', { signal: AbortSignal.timeout(12_000) }).then((r) => r.json()).then((s) => s.ready === true, () => false);
+      misses = on ? 0 : misses + 1;
+      if (on) setEngine(true);
+      else if (misses > 1) setEngine(false);
+      clearTimeout(t);
+      t = setTimeout(check, on ? (cloud ? 30_000 : 10_000) : 4000);
+    };
+    void check();
     document.addEventListener('visibilitychange', check);
     if (matchMedia('(max-width: 860px)').matches) setRail(false);
-    return () => { clearInterval(t); document.removeEventListener('visibilitychange', check); };
-  }, [refresh, cloud]);
-
-  const busy = items.some(active);
-  useEffect(() => {
-    if (!busy) return;
-    const t = setInterval(refresh, cloud ? 1500 : 700);
-    return () => clearInterval(t);
-  }, [busy, refresh, cloud]);
+    return () => { clearTimeout(t); document.removeEventListener('visibilitychange', check); };
+  }, [cloud]);
 
   useEffect(() => () => { if (photo) URL.revokeObjectURL(photo.url); }, [photo]);
 
@@ -86,92 +67,63 @@ export default function Studio({ cloud }: { cloud: boolean }) {
   const ideas = found.length ? found : characters;
   const clear = () => { setPicked(null); setText(''); };
   const last = thread.at(-1);
-  const photoUrl = inThread ? `/api/creations/${thread[0].id}/photo` : photo?.url;
+  const photoUrl = inThread ? photoOf(thread[0]) : photo?.url;
 
   // Keep the newest picture in view when it is added and when it finishes.
   const lastKey = last && `${last.id}${last.status === 'done'}`;
   useEffect(() => { if (lastKey) end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [lastKey]);
 
   const closeRailOnPhone = () => { if (matchMedia('(max-width: 860px)').matches) setRail(false); };
-  const startNew = () => { setSession(null); setPhoto(null); clear(); setError(''); closeRailOnPhone(); };
+  const startNew = () => { setSession(null); setPhoto(null); clear(); closeRailOnPhone(); };
 
-  const send = async (wanted: Wish, from: { blob: Blob } | { sourceId: string }, quality = mode) => {
-    if (sending) return;
-    setSending(true);
-    setError('');
-    const id = 'sourceId' in from && session ? session : crypto.randomUUID();
-    const form = new FormData();
-    if ('blob' in from) form.set('photo', await shrink(from.blob), 'photo.jpg');
-    else form.set('sourceId', from.sourceId);
-    form.set('session', id);
-    if ('idea' in wanted) form.set('idea', wanted.idea);
-    form.set('characterId', 'idea' in wanted ? 'custom' : wanted.id);
-    form.set('mode', quality);
-    try {
-      const res = await fetch('/api/creations', { method: 'POST', body: form });
-      const body = await res.json().catch(() => null);
-      if (!res.ok || !body) throw new Error(body?.error ?? (res.status === 413 ? 'That photo is too large. Try a smaller one.' : 'Something went wrong. Try again.'));
-      setItems((all) => [...all, body]);
-      setSession(id);
-      setPhoto(null);
-      clear();
-    } catch (e) {
-      setError(e instanceof TypeError ? cloud ? 'You seem to be offline. Check your internet and try again.' : 'The app is not answering. Open Start.bat again.' : (e as Error).message);
-      if ('blob' in from) setPhoto((p) => p ?? { blob: from.blob, url: URL.createObjectURL(from.blob) });
-    } finally {
-      setSending(false);
-    }
+  /** The photo may still be on its way to the AI computer, and then it is sent again with the new wish. */
+  const photoFrom = (c: Creation) => outgoing.find((o) => o.c.id === c.id)?.photo ?? { sourceId: c.id };
+  const make = (wanted: Wish, from: Blob | { sourceId: string }, quality = mode, id: string = crypto.randomUUID()) => {
+    send({ session: id, mode: quality, ...('idea' in wanted ? { characterId: 'custom', idea: wanted.idea } : { characterId: wanted.id }) }, from);
+    setSession(id);
+    setPhoto(null);
+    clear();
   };
 
   const go = () => {
     if (!wish) return;
-    if (inThread) void send(wish, { sourceId: thread[0].id });
-    else if (photo) void send(wish, photo);
+    if (inThread) make(wish, photoFrom(thread[0]), mode, thread[0].session);
+    else if (photo) make(wish, photo.blob);
     else setDialog({});
   };
   const pick = (c: Character) => {
     setPicked(c);
     setText(c.as);
-    setError('');
     if (!inThread && !photo) setDialog({});
   };
   const surprise = () => pick(characters.filter((c) => c !== picked)[Math.floor(Math.random() * (characters.length - 1))]);
 
   const usePhoto = (blob: Blob) => {
     setDialog(null);
-    if (inThread) setSession(null); // A new photo starts a new set.
-    if (wish) void send(wish, { blob });
-    else setPhoto({ blob, url: URL.createObjectURL(blob) });
+    if (wish) make(wish, blob); // A new photo starts a new set.
+    else {
+      setSession(null);
+      setPhoto({ blob, url: URL.createObjectURL(blob) });
+    }
   };
 
   /** AR photos are already finished, so they only need to be stored for sending and printing. */
   const keepArPhoto = async (blob: Blob, scene: string) => {
     const id = crypto.randomUUID();
-    const form = new FormData();
-    form.set('photo', await shrink(blob), 'photo.jpg');
-    form.set('session', id);
-    form.set('characterId', 'ar');
-    form.set('idea', scene);
-    const res = await fetch('/api/creations', { method: 'POST', body: form }).catch(() => null);
-    const body = await res?.json().catch(() => null);
-    if (!res?.ok || !body) return (body?.error as string) ?? 'The photo could not be saved. Try again.';
-    setItems((all) => [...all, body]);
+    try {
+      await keep({ id: crypto.randomUUID(), session: id, characterId: 'ar', idea: scene, mode: 'fast', status: 'done', createdAt: Date.now(), step: 0, steps: 1, width: 3, height: 4 }, blob);
+    } catch (e) {
+      return (e as Error).message;
+    }
     setSession(id);
     setPhoto(null);
     clear();
     setAr(false);
   };
 
-  const removeOne = async (c: Creation) => {
-    setItems((all) => all.filter((x) => x.id !== c.id));
-    await fetch(`/api/creations/${c.id}`, { method: 'DELETE' });
-    void refresh();
-  };
-  const removeSession = async (id: string) => {
-    setItems((all) => all.filter((x) => x.session !== id));
+  const removeSession = (id: string) => {
     if (id === session) startNew();
-    await fetch(`/api/creations?session=${id}`, { method: 'DELETE' });
-    void refresh();
+    void remove(items.filter((c) => c.session === id).map((c) => c.id));
   };
 
   return (
@@ -185,10 +137,10 @@ export default function Studio({ cloud }: { cloud: boolean }) {
         <button className="icon" onClick={() => setRail(!rail)} aria-label={rail ? 'Close menu' : 'Open menu'} aria-expanded={rail}><Menu /></button>
         <button className="new" onClick={startNew} disabled={!inThread && !photo && !picked} aria-label="New photo"><Plus /><span>New photo</span></button>
         <div className="recent">
-          {sessions.length > 0 && <h2>Recent</h2>}
+          {(sessions.length > 0 || !loaded) && <h2>{loaded ? 'Recent' : 'Loading your pictures…'}</h2>}
           {sessions.map((s) => (
-            <RecentRow key={s[0].session} items={s} current={s[0].session === session}
-              onOpen={() => { setSession(s[0].session); setPhoto(null); clear(); setError(''); closeRailOnPhone(); }}
+            <RecentRow key={s[0].session} items={s} photoOf={photoOf} current={s[0].session === session}
+              onOpen={() => { setSession(s[0].session); setPhoto(null); clear(); closeRailOnPhone(); }}
               onDelete={() => removeSession(s[0].session)} />
           ))}
         </div>
@@ -208,7 +160,12 @@ export default function Studio({ cloud }: { cloud: boolean }) {
 
         {inThread ? (
           <div className="thread">
-            {thread.map((c) => <Result key={c.id} c={c} cloud={cloud} onDelete={() => removeOne(c)} onAgain={() => { const again = c.idea ? { idea: c.idea } : findCharacter(c.characterId); if (again) void send(again, { sourceId: c.id }, c.mode); }} />)}
+            {thread.map((c) => {
+              const out = outgoing.find((o) => o.c === c); // Only while the AI computer does not have it.
+              const same = c.idea ? { idea: c.idea } : findCharacter(c.characterId);
+              return <Result key={c.id} c={c} out={out} photo={photoOf(c)} cloud={cloud} onDelete={() => void remove([c.id])}
+                onAgain={() => { if (out) again(out); else if (same) make(same, { sourceId: c.id }, c.mode, c.session); }} />;
+            })}
             <div ref={end} className="thread-end" />
           </div>
         ) : (
@@ -228,8 +185,7 @@ export default function Studio({ cloud }: { cloud: boolean }) {
         )}
 
         <div className="dock">
-          {error && <p className="notice" role="alert"><CircleAlert />{error}<button className="icon" onClick={() => setError('')} aria-label="Dismiss"><X /></button></p>}
-          {engine === false && !error && <p className="notice" role="status"><CircleAlert />{cloud ? 'The AI computer is offline right now. Try again later.' : 'The AI engine is off, so pictures can’t be made. Close the app and open Start.bat again.'}</p>}
+          {engine === false && <p className="notice" role="status"><CircleAlert />{cloud ? 'The AI computer is offline right now. Try again later.' : 'The AI engine is off, so pictures can’t be made. Close the app and open Start.bat again.'}</p>}
           {inThread && (
             <div className="strip" role="group" aria-label="Choose another character">
               {ideas.map((c) => (
@@ -241,14 +197,14 @@ export default function Studio({ cloud }: { cloud: boolean }) {
             <button className="photo-slot" onClick={() => setDialog({})} aria-label={photoUrl ? 'Change photo' : 'Add your photo'} title={photoUrl ? 'Change photo' : 'Add your photo'}>
               {photoUrl ? <img src={photoUrl} alt="Your photo" /> : <Camera />}
             </button>
-            <form className="wish" onSubmit={(e) => { e.preventDefault(); if (!sending && engine !== false) go(); }}>
-              <input value={text} onChange={(e) => { setText(e.target.value); setPicked(null); setError(''); }} maxLength={140} enterKeyHint="go" autoComplete="off"
+            <form className="wish" onSubmit={(e) => { e.preventDefault(); go(); }}>
+              <input value={text} onChange={(e) => { setText(e.target.value); setPicked(null); }} maxLength={140} enterKeyHint="go" autoComplete="off"
                 aria-label="Who do you want to be?" placeholder={inThread ? 'Type another idea' : photo ? 'Now type who you want to be' : 'Type who you want to be'} />
               {text && <button type="button" className="icon" onClick={clear} aria-label="Clear"><X /></button>}
             </form>
             <button className="icon" onClick={surprise} aria-label="Surprise me" title="Surprise me"><Shuffle /></button>
             <ModeMenu mode={mode} onChange={setMode} />
-            <button className="send" disabled={!wish || sending || engine === false} onClick={() => go()} aria-label="Make my picture" title="Make my picture"><ArrowUp /></button>
+            <button className="send" disabled={!wish} onClick={() => go()} aria-label="Make my picture" title="Make my picture"><ArrowUp /></button>
           </div>
           <p className="small-print">{cloud ? 'Photos are sent to our AI computer' : 'Made by AI on this PC'} and deleted after 24 hours. Faces may not match exactly.</p>
         </div>
@@ -261,7 +217,7 @@ export default function Studio({ cloud }: { cloud: boolean }) {
   );
 }
 
-function RecentRow({ items, current, onOpen, onDelete }: { items: Creation[]; current: boolean; onOpen: () => void; onDelete: () => void }) {
+function RecentRow({ items, photoOf, current, onOpen, onDelete }: { items: Creation[]; photoOf: (c: Creation) => string; current: boolean; onOpen: () => void; onDelete: () => void }) {
   const [sure, setSure] = useState(false);
   useEffect(() => {
     if (!sure) return;
@@ -273,7 +229,7 @@ function RecentRow({ items, current, onOpen, onDelete }: { items: Creation[]; cu
   return (
     <div className="recent-row" data-current={current}>
       <button className="recent-open" onClick={onOpen} aria-current={current || undefined} title={names}>
-        <img src={`/api/creations/${(done ?? items[0]).id}/${done ? 'result' : 'photo'}`} alt="" /><span>{names}</span>
+        <img src={done ? `/api/creations/${done.id}/result?small=1` : photoOf(items[0])} alt="" /><span>{names}</span>
       </button>
       {sure
         ? <button className="sure" onClick={onDelete} autoFocus>Delete</button>

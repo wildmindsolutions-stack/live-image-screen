@@ -48,8 +48,8 @@ export async function forward(req: Request): Promise<Response | undefined> {
   const fromApp = res?.headers.get('x-booth') === '1';
   if (!res || !fromApp) return fail('The AI computer is offline right now. Try again later.', 503);
   const out = new Headers({ 'Cache-Control': 'private, no-store' });
-  for (const h of ['content-type', 'content-disposition']) { const v = res.headers.get(h); if (v) out.set(h, v); }
-  // Not on the status check, which runs at the same moment as the first list request.
-  if (!known && pathname.startsWith('/api/creations')) out.set('Set-Cookie', setCookie(req, 'visitor', visitor));
+  for (const h of ['content-type', 'content-disposition', ...(res.ok && req.method === 'GET' ? ['cache-control'] : [])]) { const v = res.headers.get(h); if (v) out.set(h, v); }
+  // Normally the page already did this, see proxy.ts.
+  if (!known && req.method === 'POST') out.set('Set-Cookie', setCookie(req, 'visitor', visitor));
   return new Response(res.status === 204 ? null : res.body, { status: res.status, headers: out });
 }

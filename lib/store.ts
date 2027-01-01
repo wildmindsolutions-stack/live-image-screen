@@ -16,7 +16,7 @@ const MAX_KEPT = 1500;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export const isId = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
 
-type State = { items: Map<string, Creation>; queue: string[]; busy: boolean; promptId?: string; loaded?: Promise<void>; links?: Map<string, Promise<string | undefined>> };
+type State = { items: Map<string, Creation>; queue: string[]; busy: boolean; promptId?: string; loaded?: Promise<void>; links?: Map<string, Promise<string | undefined>>; arriving?: Map<string, Promise<Creation>> };
 // Kept on globalThis so it survives hot reloads and is shared by every route.
 const g = globalThis as typeof globalThis & { __booth?: State };
 const state: State = (g.__booth ??= { items: new Map(), queue: [], busy: false });
@@ -58,17 +58,38 @@ export async function list(owner: string) {
   return [...state.items.values()].filter((c) => owns(c, owner)).sort((a, b) => a.createdAt - b.createdAt).map(view);
 }
 
-export async function file(id: string, name: 'photo' | 'result', owner: string) {
+export async function file(id: string, name: 'photo' | 'result', owner: string, small = false) {
   await ready();
   const c = state.items.get(id);
   if (!owns(c, owner) || (name === 'result' && c.status !== 'done')) return;
-  return { c, data: await readFile(path.join(dir(id), `${name}.jpg`)) };
+  const data = await readFile(path.join(dir(id), `${name}.jpg`));
+  return { c, data: small ? await sharp(data).resize({ width: 240, height: 240, fit: 'outside', withoutEnlargement: true }).jpeg({ quality: 80 }).toBuffer() : data };
 }
 
 export class InputError extends Error {}
 
-export async function create(input: { owner: string; photo?: Buffer; sourceId?: string; session: string; characterId: string; idea?: string; mode: Mode }) {
+type Input = { id?: string; owner: string; photo?: Buffer; sourceId?: string; session: string; characterId: string; idea?: string; mode: Mode };
+
+/** The page picks the id, so when it sends the same picture twice over a weak connection, only one is made. */
+export async function create(input: Input): Promise<Creation> {
   await ready();
+  const id = input.id ?? randomUUID();
+  const c = state.items.get(id);
+  if (c) {
+    if (!owns(c, input.owner)) throw new InputError('Something went wrong. Try again.');
+    return view(c);
+  }
+  const arriving = (state.arriving ??= new Map());
+  const key = `${input.owner} ${id}`;
+  let adding = arriving.get(key);
+  if (!adding) {
+    adding = add(id, input).finally(() => arriving.delete(key));
+    arriving.set(key, adding);
+  }
+  return adding;
+}
+
+async function add(id: string, input: Input): Promise<Creation> {
   const ar = input.characterId === 'ar';
   // One line of plain text, without quotes or brackets that could confuse the AI.
   const idea = ar || input.characterId === 'custom' ? input.idea?.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}\p{P}\p{Zs}]|["“”<>{}|\\]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) : undefined;
@@ -77,7 +98,6 @@ export async function create(input: { owner: string; photo?: Buffer; sourceId?: 
   if (!ar && state.queue.length >= MAX_WAITING) throw new InputError('The queue is full. Wait for a picture to finish.');
   const waiting = [...state.items.values()].filter((c) => owns(c, input.owner) && (c.status === 'queued' || c.status === 'running')).length;
   if (!ar && waiting >= MAX_EACH) throw new InputError(`You already have ${MAX_EACH} pictures on the way. Wait for one to finish.`);
-  const id = randomUUID();
   const target = path.join(dir(id), 'photo.jpg');
   let size: { width: number; height: number };
   if (input.sourceId) {

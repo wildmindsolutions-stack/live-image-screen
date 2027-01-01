@@ -6,10 +6,12 @@ import type { Creation } from '@/lib/types';
 import Mask from './Mask';
 import { printPicture } from './print';
 import Send, { type Way } from './Send';
+import type { Outgoing } from './useCreations';
 
 const src = (c: Creation, file: 'photo' | 'result') => `/api/creations/${c.id}/${file}`;
 
-function progress(c: Creation) {
+function progress(c: Creation, out?: Outgoing) {
+  if (out) return out.retrying ? 'The connection is weak. Sending your photo again' : 'Sending your photo';
   if (c.status === 'queued') return c.ahead ? `Waiting for ${c.ahead} ${c.ahead === 1 ? 'picture' : 'pictures'} ahead of you` : 'Getting ready';
   if (!c.step) return 'Studying your face';
   if (c.step >= c.steps) return 'Adding the finishing touches';
@@ -34,37 +36,38 @@ function Ring({ c }: { c: Creation }) {
   );
 }
 
-export default function Result({ c, cloud, onAgain, onDelete }: { c: Creation; cloud: boolean; onAgain: () => void; onDelete: () => void }) {
+export default function Result({ c, out, photo, cloud, onAgain, onDelete }: { c: Creation; out?: Outgoing; photo: string; cloud: boolean; onAgain: () => void; onDelete: () => void }) {
   const [compare, setCompare] = useState(false);
   const [split, setSplit] = useState(50);
   const character = findCharacter(c.characterId);
   const ar = c.characterId === 'ar';
   const as = c.idea ?? character?.as ?? 'a character';
   const [way, setWay] = useState<Way | null>(null);
-  const working = c.status === 'queued' || c.status === 'running';
+  const problem = out?.failed ?? (c.status === 'error' ? c.error : undefined);
+  const working = !problem && (c.status === 'queued' || c.status === 'running');
 
   return (
     <section className="turn">
       <div className="ask">
         <p>{ar ? `Live AR: ${as}` : c.idea ? `“${as}”` : `Turn me into ${as}`}</p>
-        <img src={src(c, 'photo')} alt="Your photo" />
+        <img src={photo} alt="Your photo" />
       </div>
       <div className="answer">
         <Mask busy={working} />
         <div className="answer-body">
           {working && (
             <>
-              <p className="working" role="status">{progress(c)}…</p>
+              <p className="working" role="status">{progress(c, out)}…</p>
               <div className="picture skeleton" style={{ aspectRatio: `${c.width} / ${c.height}` }}>
-                <img src={src(c, 'photo')} alt="" />
+                <img src={photo} alt="" />
                 <Ring c={c} />
               </div>
               <div className="actions"><button className="pill small" onClick={onDelete}>Cancel</button></div>
             </>
           )}
-          {c.status === 'error' && (
+          {(problem !== undefined || c.status === 'error') && (
             <>
-              <p role="alert">This picture didn’t work. {c.error}</p>
+              <p role="alert">{out ? 'Your photo was not sent.' : 'This picture didn’t work.'} {problem}</p>
               <div className="actions">
                 <button className="pill small" onClick={onAgain}><RefreshCw />Try again</button>
                 <button className="pill small" onClick={onDelete}><Trash2 />Remove</button>
@@ -74,7 +77,7 @@ export default function Result({ c, cloud, onAgain, onDelete }: { c: Creation; c
           {c.status === 'done' && (
             <>
               <p>{ar ? 'Here is your photo.' : c.idea ? 'Here is your picture.' : `Here you are as ${as}.`}</p>
-              <div className="picture done" style={{ aspectRatio: `${c.width} / ${c.height}` }}>
+              <div className="picture done" style={{ aspectRatio: `${c.width} / ${c.height}`, backgroundImage: `url(${src(c, 'result')}?small=1)` }}>
                 <img src={src(c, 'result')} alt={ar ? `Your photo with ${as}` : `You as ${as}`} />
                 {compare && (
                   <>

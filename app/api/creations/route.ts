@@ -24,10 +24,12 @@ export async function POST(req: Request) {
   const photo = form.get('photo');
   const sourceId = form.get('sourceId');
   const session = form.get('session');
+  const id = form.get('id');
   if (!isId(session) || !(photo instanceof File || isId(sourceId))) return fail('Add a photo first.', 400);
   if (!(await engineReady())) return fail('The AI engine is off, so pictures can’t be made right now.', 503);
   try {
     const c = await create({
+      id: isId(id) ? id : undefined,
       owner: who.owner,
       session,
       ...(photo instanceof File ? { photo: Buffer.from(await photo.arrayBuffer()) } : { sourceId: sourceId as string }),

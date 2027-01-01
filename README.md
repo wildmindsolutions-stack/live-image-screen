@@ -11,10 +11,11 @@ Take a photo, pick a character or type any idea, and get a picture of yourself a
 - **Older way:** put `FACE_STEP=placed` in `.env.local` and start the app again. The real face then stays in the picture, and Qwen-Image-Edit-2511 changes its expression.
 - **Expression:** each character has a `mood` in `lib/characters.ts`, and the AI picks one for typed ideas. The moods are described in `MOODS` in `lib/workflow.ts`. Photos with several people keep their own expressions.
 - **Face rules:** the prompt that keeps the face the same is in `lib/workflow.ts`. Do not name things such as "glasses" there, because the model then adds them.
+- **Weak connections:** `components/useCreations.ts` shows a picture in the history at once, sends it up to three times over a weak connection, and keeps the photo for "Try again" if that fails. The page picks the id, so the same picture is never made twice. The website runs in Mumbai (`vercel.json`), close to this PC.
 - **Typed ideas:** the AI checks each typed idea and its picture, and refuses anything that does not suit a family booth. The rules are in `lib/check.ts`.
 - **Live AR:** the scenes are in `components/arScenes.ts` and their pictures in `public/ar/`, made with `node scripts/make-ar.ts <name>`. The camera effect runs in the visitor's browser, which downloads the cut-out model from Google and jsDelivr.
 - **Sending:** WhatsApp and email open the visitor's own app with a link to the picture. Anyone with the link can see it until the picture is deleted.
-- **Photos:** kept in `data/` and deleted after 24 hours, or at once with the bin button. Expired photos are removed while the app is running or the next time it starts.
+- **Photos:** a visitor's own browser may keep a picture for up to an hour so that it loads fast. Otherwise they are kept in `data/` and deleted after 24 hours, or at once with the bin button. Expired photos are removed while the app is running or the next time it starts.
 
 ## Use it from any device
 
