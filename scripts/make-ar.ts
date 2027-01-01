@@ -14,6 +14,34 @@ const things: { name: string; key?: 'green' | 'magenta'; prompt: string; seed: n
 ];
 await mkdir('public/ar', { recursive: true });
 const only = process.argv.slice(2);
+/** Removes loose bits, such as feather tips that lost their stem with the background. */
+function keepLargest(data: Buffer, w: number, h: number) {
+  const part = new Int32Array(w * h);
+  const sizes = [0];
+  for (let start = 0; start < part.length; start++) {
+    if (part[start] || data[start * 4 + 3] < 90) continue;
+    const id = sizes.push(0) - 1;
+    const todo = [start];
+    part[start] = id;
+    while (todo.length) {
+      const i = todo.pop()!;
+      sizes[id]++;
+      const x = i % w;
+      for (const j of [x ? i - 1 : -1, x < w - 1 ? i + 1 : -1, i - w, i + w]) {
+        if (j >= 0 && j < part.length && !part[j] && data[j * 4 + 3] >= 90) { part[j] = id; todo.push(j); }
+      }
+    }
+  }
+  const big = sizes.indexOf(Math.max(...sizes));
+  // Soft edges belong to the nearest solid part within three pixels.
+  for (let i = 0; i < part.length; i++) {
+    if (part[i] === big || !data[i * 4 + 3]) continue;
+    let near = false;
+    if (!part[i]) for (let y = -3; y <= 3 && !near; y++) for (let x = -3; x <= 3 && !near; x++) near = part[i + y * w + x] === big;
+    if (!near) data[i * 4 + 3] = 0;
+  }
+}
+
 for (const t of things) {
   if (only.length && !only.includes(t.name)) continue;
   const png = await runWorkflow({ build: () => buildWorkflow({ prompt: t.prompt, mode: 'fast', seed: t.seed }) });
@@ -34,6 +62,7 @@ for (const t of things) {
     }
     // Feathers let the background colour through, which turns them purple. Peacocks are green.
     if (t.name === 'peacock') for (let i = 0; i < data.length * 0.82; i += 4) if (data[i] > data[i + 1]) [data[i], data[i + 1]] = [data[i + 1] * 0.85, data[i] * 0.92];
+    keepLargest(data, info.width, info.height);
     img = sharp(await sharp(data, { raw: info }).png().toBuffer()).trim({ threshold: 8 });
   }
   await writeFile(`public/ar/${t.name}.webp`, await img.webp({ quality: 86, alphaQuality: 90 }).toBuffer());

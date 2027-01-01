@@ -31,13 +31,14 @@ function stand(ctx: Ctx, img: HTMLImageElement | undefined, x: number, y: number
 /** Always the same "random" number for the same seed, so each butterfly and flake keeps its path. */
 const rnd = (n: number) => { const s = Math.sin(n * 127.1) * 43758.5453; return s - Math.floor(s); };
 
+/** The right wings of a butterfly, as curves. */
+const UPPER = [[0.3, -0.9, 1.1, -1.7, 1.9, -1.45], [2.15, -1.1, 1.5, -0.2, 0, 0.05]];
+const LOWER = [[0.9, 0, 1.5, 0.3, 1.25, 0.95], [1, 1.5, 0.35, 1.1, 0, 0.1]];
+
 function butterflies(ctx: Ctx, t: number, count: number) {
   ctx.save();
-  ctx.fillStyle = '#ffe9a8';
-  ctx.shadowColor = '#ffb43a';
-  ctx.shadowBlur = 26;
   for (let i = 0; i < count; i++) {
-    const size = 15 + rnd(i) * 15;
+    const size = 20 + rnd(i) * 16;
     // Left and right in turn, so they don't cover the faces in the middle.
     const x = W * (i % 2 ? 0.8 + rnd(i + 20) * 0.14 : 0.06 + rnd(i + 20) * 0.14) + Math.sin(t * (0.4 + rnd(i) * 0.4) + i) * 45;
     const y = H * (0.05 + rnd(i + 40) * 0.42) + Math.cos(t * (0.5 + rnd(i + 9) * 0.4) + i * 2) * 42;
@@ -45,16 +46,33 @@ function butterflies(ctx: Ctx, t: number, count: number) {
     ctx.save();
     ctx.translate(x, y);
     ctx.rotate(Math.sin(t * 0.7 + i) * 0.5);
+    const wing = ctx.createRadialGradient(0, 0, 0, 0, 0, size * 2.1);
+    wing.addColorStop(0, '#fff6d0');
+    wing.addColorStop(0.45, '#ffb52e');
+    wing.addColorStop(1, '#e2620c');
+    ctx.fillStyle = wing;
+    ctx.strokeStyle = '#4a1c05';
+    ctx.lineWidth = size * 0.11;
+    ctx.lineJoin = 'round';
     for (const side of [-1, 1]) {
       ctx.save();
       ctx.scale(side * open, 1);
-      ctx.beginPath();
-      ctx.moveTo(0, 0);
-      ctx.bezierCurveTo(size * 0.5, -size * 1.5, size * 2, -size * 1.3, size * 1.5, -size * 0.1);
-      ctx.bezierCurveTo(size * 1.5, size * 0.9, size * 0.6, size * 1.2, 0, size * 0.2);
-      ctx.fill();
+      for (const line of [UPPER, LOWER]) {
+        ctx.beginPath();
+        ctx.moveTo(0, 0);
+        for (const c of line) ctx.bezierCurveTo(c[0] * size, c[1] * size, c[2] * size, c[3] * size, c[4] * size, c[5] * size);
+        ctx.shadowColor = '#ffb43a';
+        ctx.shadowBlur = 24;
+        ctx.fill();
+        ctx.shadowBlur = 0;
+        ctx.stroke();
+      }
       ctx.restore();
     }
+    ctx.fillStyle = '#3a1604';
+    ctx.beginPath();
+    ctx.ellipse(0, 0, size * 0.1, size * 0.62, 0, 0, 7);
+    ctx.fill();
     ctx.restore();
   }
   ctx.restore();
