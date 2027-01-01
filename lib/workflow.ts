@@ -25,16 +25,19 @@ const buildMoodPrompt = (mood: Mood) =>
   'and keep the head position, head size, camera, light, clothes and background identical to Picture 1. Photorealistic photo.';
 const ART = /paint|sketch|draw|cartoon|anime|comic|manga|pixel|watercolou?r|illustrat|clay|statue|\b3d\b|pixar|ghibli|poster/i;
 
+/** A real face gets its expression in a later step, so it is drawn relaxed. The drawn forehead stays in the picture, and an acted expression would leave its wrinkles there. */
+const drawnMood = (mood: Mood, realFace: boolean) => (realFace && mood !== 'joyful' ? 'relaxed and calm, with a smooth forehead and the mouth closed' : MOODS[mood]);
+
 /** `who` is what the photo shows, such as "man with a short beard". Without it the model sometimes swaps men and women. */
 export const buildPrompt = (c: Character, who = 'person') =>
-  `The same ${who} from image 1, now dressed as ${c.look}, ${c.scene}. ${FACE_RULES} Their expression is ${MOODS[c.mood]}. ${c.style ?? PHOTO} No text, flags or logos.`;
+  `The same ${who} from image 1, now dressed as ${c.look}, ${c.scene}. ${FACE_RULES} Their expression is ${drawnMood(c.mood, wantsRealFace(c))}. ${c.style ?? PHOTO} No text, flags or logos.`;
 
 /** Painted and drawn styles need a drawn face. All others get the guest's real face from the photo. */
 export const wantsRealFace = (of: Character | string) => (typeof of === 'string' ? !ART.test(of) : !of.style);
 
 /** For an idea the guest typed. `scene` is the same idea as a full English description. */
 export const buildIdeaPrompt = (idea: string, scene: string, who = 'person', mood: Mood = 'confident') =>
-  `The same ${who} from image 1, now dressed as: ${scene}. Replace the whole background of image 1 with a new, detailed place full of the things this idea needs, and replace the clothes with a fitting, family-friendly costume. The picture still shows the same ${who}. ${FACE_RULES} Their expression is ${MOODS[mood]}. ${ART.test(idea) ? 'Use the art style the idea asks for.' : PHOTO} No text, flags or logos.`;
+  `The same ${who} from image 1, now dressed as: ${scene}. Replace the whole background of image 1 with a new, detailed place full of the things this idea needs, and replace the clothes with a fitting, family-friendly costume. The picture still shows the same ${who}. ${FACE_RULES} Their expression is ${drawnMood(mood, wantsRealFace(idea))}. ${ART.test(idea) ? 'Use the art style the idea asks for.' : PHOTO} No text, flags or logos.`;
 
 const CLIP = { class_type: 'CLIPLoader', inputs: { clip_name: 'qwen_2.5_vl_7b_fp8_scaled.safetensors', type: 'qwen_image', device: 'default' } };
 
