@@ -1,9 +1,11 @@
 'use client';
-import { Columns2, Download, RefreshCw, Trash2 } from 'lucide-react';
+import { Check, Columns2, Download, Mail, MessageCircle, Printer, QrCode, RefreshCw, Trash2 } from 'lucide-react';
 import { useState } from 'react';
 import { findCharacter } from '@/lib/characters';
 import type { Creation } from '@/lib/types';
 import Mask from './Mask';
+import { printPicture } from './print';
+import Send, { type Way } from './Send';
 
 const src = (c: Creation, file: 'photo' | 'result') => `/api/creations/${c.id}/${file}`;
 
@@ -15,17 +17,36 @@ function progress(c: Creation) {
   return lines[Math.floor((Date.now() - (c.startedAt ?? 0)) / 4000) % lines.length];
 }
 
-export default function Result({ c, onAgain, onDelete }: { c: Creation; onAgain: () => void; onDelete: () => void }) {
+/** The ring and the three stages shown over the blurred photo. */
+function Ring({ c }: { c: Creation }) {
+  const part = c.status === 'queued' ? 0 : c.step / c.steps;
+  const percent = Math.round(c.status === 'queued' ? 0 : 6 + part * 90);
+  const stages: [string, boolean][] = [['Studying the face', part > 0], ['Costume and scene', part >= 0.7], ['Finishing the details', part >= 1]];
+  const now = stages.findIndex(([, done]) => !done);
+  return (
+    <div className="making">
+      <div className="ring" role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent}>
+        <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="44" /><circle cx="50" cy="50" r="44" pathLength={100} strokeDasharray={`${percent} 100`} /></svg>
+        <b>{percent}%</b>
+      </div>
+      <ul>{stages.map(([name, done], i) => <li key={name} data-state={done ? 'done' : i === now && c.status === 'running' ? 'now' : 'next'}><i>{done && <Check />}</i>{name}</li>)}</ul>
+    </div>
+  );
+}
+
+export default function Result({ c, cloud, onAgain, onDelete }: { c: Creation; cloud: boolean; onAgain: () => void; onDelete: () => void }) {
   const [compare, setCompare] = useState(false);
   const [split, setSplit] = useState(50);
   const character = findCharacter(c.characterId);
-  const as = character?.as ?? 'a character';
+  const ar = c.characterId === 'ar';
+  const as = c.idea ?? character?.as ?? 'a character';
+  const [way, setWay] = useState<Way | null>(null);
   const working = c.status === 'queued' || c.status === 'running';
 
   return (
     <section className="turn">
       <div className="ask">
-        <p>Turn me into {as}</p>
+        <p>{ar ? `Live AR: ${as}` : c.idea ? `“${as}”` : `Turn me into ${as}`}</p>
         <img src={src(c, 'photo')} alt="Your photo" />
       </div>
       <div className="answer">
@@ -36,9 +57,7 @@ export default function Result({ c, onAgain, onDelete }: { c: Creation; onAgain:
               <p className="working" role="status">{progress(c)}…</p>
               <div className="picture skeleton" style={{ aspectRatio: `${c.width} / ${c.height}` }}>
                 <img src={src(c, 'photo')} alt="" />
-                <div className="bar" role="progressbar" aria-label="Progress" aria-valuemin={0} aria-valuemax={c.steps} aria-valuenow={c.step}>
-                  <i style={{ width: `${Math.max(4, (c.step / c.steps) * 100)}%` }} />
-                </div>
+                <Ring c={c} />
               </div>
               <div className="actions"><button className="pill small" onClick={onDelete}>Cancel</button></div>
             </>
@@ -54,9 +73,9 @@ export default function Result({ c, onAgain, onDelete }: { c: Creation; onAgain:
           )}
           {c.status === 'done' && (
             <>
-              <p>Here you are as {as}.</p>
+              <p>{ar ? 'Here is your photo.' : c.idea ? 'Here is your picture.' : `Here you are as ${as}.`}</p>
               <div className="picture done" style={{ aspectRatio: `${c.width} / ${c.height}` }}>
-                <img src={src(c, 'result')} alt={`You as ${as}`} />
+                <img src={src(c, 'result')} alt={ar ? `Your photo with ${as}` : `You as ${as}`} />
                 {compare && (
                   <>
                     <img className="before" src={src(c, 'photo')} alt="Your original photo" style={{ clipPath: `inset(0 ${100 - split}% 0 0)` }} />
@@ -66,11 +85,16 @@ export default function Result({ c, onAgain, onDelete }: { c: Creation; onAgain:
                 )}
               </div>
               <div className="actions">
+                <button className="pill small" onClick={() => setWay('whatsapp')}><MessageCircle />WhatsApp</button>
+                <button className="pill small" onClick={() => setWay('email')}><Mail />Email</button>
+                <button className="pill small" onClick={() => printPicture(src(c, 'result'), as)}><Printer />Print</button>
+                <button className="pill small" onClick={() => setWay('phone')}><QrCode />QR code</button>
                 <a className="pill small" href={`${src(c, 'result')}?download=1`}><Download />Download</a>
-                <button className="pill small" aria-pressed={compare} onClick={() => setCompare(!compare)}><Columns2 />Compare</button>
-                <button className="pill small" onClick={onAgain}><RefreshCw />Try again</button>
+                {!ar && <button className="pill small" aria-pressed={compare} onClick={() => setCompare(!compare)}><Columns2 />Compare</button>}
+                {!ar && <button className="pill small" onClick={onAgain}><RefreshCw />Try again</button>}
                 <button className="icon" onClick={onDelete} aria-label="Delete this picture" title="Delete this picture"><Trash2 /></button>
               </div>
+              {way && <Send c={c} way={way} cloud={cloud} onClose={() => setWay(null)} />}
             </>
           )}
         </div>

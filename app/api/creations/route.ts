@@ -32,6 +32,7 @@ export async function POST(req: Request) {
       session,
       ...(photo instanceof File ? { photo: Buffer.from(await photo.arrayBuffer()) } : { sourceId: sourceId as string }),
       characterId: String(form.get('characterId')),
+      idea: typeof form.get('idea') === 'string' ? String(form.get('idea')).slice(0, 400) : undefined,
       mode: form.get('mode') === 'detailed' ? 'detailed' : 'fast',
     });
     return Response.json(c, { status: 201 });

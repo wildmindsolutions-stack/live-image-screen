@@ -41,15 +41,31 @@ async function removeTemp(name: string) {
 export const interrupt = (promptId: string) =>
   call('/interrupt', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ prompt_id: promptId }) }).catch(() => {});
 
-type History = Record<string, { status: { status_str: string; completed?: boolean; messages?: [string, Record<string, unknown>][] }; outputs: Record<string, { images?: { filename: string; subfolder: string; type: string }[] }> }>;
+type Outputs = Record<string, { images?: { filename: string; subfolder: string; type: string }[]; text?: string[] }>;
+type History = Record<string, { status: { status_str: string; completed?: boolean; messages?: [string, Record<string, unknown>][] }; outputs: Outputs }>;
 
-/** Runs one job and returns the finished PNG. The copies ComfyUI makes are removed afterwards. */
-export async function runWorkflow(opts: {
+type Job = {
   photo?: Buffer;
   build: (uploadedName?: string) => object;
   onStart?: (promptId: string) => void;
   onProgress?: (step: number, steps: number) => void;
-}): Promise<Buffer> {
+  /** Give up after this long. */
+  limitMs?: number;
+};
+
+/** Makes a picture and returns it as PNG. */
+export const runWorkflow = (job: Job) => run(job, async (outputs, temp) => {
+  const out = outputs.save?.images?.[0];
+  if (!out) return;
+  temp.push(out.filename);
+  return Buffer.from(await (await call(`/view?${new URLSearchParams(out)}`)).arrayBuffer());
+});
+
+/** Gets a short text answer. */
+export const runQuestion = (job: Job) => run(job, async (outputs) => outputs.ask?.text?.[0]?.trim());
+
+/** Runs one job. The copies ComfyUI makes are removed afterwards. */
+async function run<T>(opts: Job, read: (outputs: Outputs, temp: string[]) => Promise<T | undefined>): Promise<T> {
   const clientId = crypto.randomUUID();
   const temp: string[] = [];
   let ws: WebSocket | undefined;
@@ -78,17 +94,16 @@ export async function runWorkflow(opts: {
     promptId = queued.prompt_id;
     opts.onStart?.(promptId);
 
-    const deadline = Date.now() + 15 * 60_000;
+    const deadline = Date.now() + (opts.limitMs ?? 15 * 60_000);
     while (Date.now() < deadline) {
       const entry = ((await (await call(`/history/${promptId}`)).json()) as History)[promptId];
       if (entry) {
-        const out = entry.outputs.save?.images?.[0];
-        if (entry.status.status_str !== 'success' || !out) {
+        const answer = entry.status.status_str === 'success' ? await read(entry.outputs, temp) : undefined;
+        if (answer === undefined) {
           const err = entry.status.messages?.find(([t]) => t === 'execution_error')?.[1];
           throw new EngineError(err ? `The AI engine stopped: ${String(err.exception_message).slice(0, 300)}` : 'The picture was stopped.');
         }
-        temp.push(out.filename);
-        return Buffer.from(await (await call(`/view?${new URLSearchParams(out)}`)).arrayBuffer());
+        return answer;
       }
       await new Promise((r) => setTimeout(r, 400));
     }

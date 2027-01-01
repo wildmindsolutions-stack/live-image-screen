@@ -2,7 +2,7 @@
 import { Camera, ImageUp, RefreshCw, X } from 'lucide-react';
 import { useCallback, useEffect, useRef, useState } from 'react';
 
-const cameraProblem = (e: unknown) => {
+export const cameraProblem = (e: unknown) => {
   const name = e instanceof DOMException ? e.name : '';
   if (name === 'NotAllowedError') return 'The camera is blocked. Click the camera icon in the address bar, allow it, then try again.';
   if (name === 'NotFoundError' || name === 'OverconstrainedError') return 'No camera was found. Plug one in, or upload a photo.';

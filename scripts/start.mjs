@@ -1,6 +1,6 @@
 /** Starts the AI engine (ComfyUI) if needed, then the website, then opens the browser. */
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { copyFileSync, existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import path from 'node:path';
 
 const root = path.resolve(import.meta.dirname, '..');
@@ -66,8 +66,9 @@ if (await up(`${site}/api/status`)) {
   if (await up(engineUrl)) console.log('AI engine is already on.');
   else {
     console.log('Starting the AI engine...');
+    copyFileSync(path.join(root, 'comfy', 'kirdar_ask.py'), path.join(comfy, 'ComfyUI', 'custom_nodes', 'kirdar_ask.py'));
     children.push(spawn(path.join(comfy, 'python_embeded', 'python.exe'),
-      ['-s', 'ComfyUI/main.py', '--windows-standalone-build', '--disable-auto-launch', '--listen', '127.0.0.1', '--port', '8188', '--extra-model-paths-config', 'D:\\ComfyUI\\models-path.yaml'],
+      ['-s', 'ComfyUI/main.py', '--windows-standalone-build', '--disable-auto-launch', '--listen', '127.0.0.1', '--port', '8188', '--cache-lru', '40', '--extra-model-paths-config', 'D:\\ComfyUI\\models-path.yaml'],
       { cwd: comfy, stdio: ['ignore', 'ignore', 'ignore'] }));
     console.log((await waitFor(engineUrl, 120)) ? 'AI engine is on.' : 'The AI engine did not start. The page will open, but pictures will not work.');
   }

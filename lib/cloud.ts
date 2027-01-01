@@ -50,6 +50,6 @@ export async function forward(req: Request): Promise<Response | undefined> {
   const out = new Headers({ 'Cache-Control': 'private, no-store' });
   for (const h of ['content-type', 'content-disposition']) { const v = res.headers.get(h); if (v) out.set(h, v); }
   // Not on the status check, which runs at the same moment as the first list request.
-  if (!known && pathname !== '/api/status') out.set('Set-Cookie', setCookie(req, 'visitor', visitor));
+  if (!known && pathname.startsWith('/api/creations')) out.set('Set-Cookie', setCookie(req, 'visitor', visitor));
   return new Response(res.status === 204 ? null : res.body, { status: res.status, headers: out });
 }

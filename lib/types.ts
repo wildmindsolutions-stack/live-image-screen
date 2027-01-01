@@ -7,7 +7,12 @@ export type Creation = {
   /** The visitor it belongs to, or `local` for this PC. Never sent to the page. */
   owner?: string;
   session: string;
+  /** A ready character, `custom` for a typed idea, or `ar` for a live AR photo. */
   characterId: string;
+  /** What the guest typed, or the name of the AR scene. */
+  idea?: string;
+  /** Secret part of the link that opens this one picture on another phone. Never sent to the page's list. */
+  share?: string;
   mode: Mode;
   status: Status;
   createdAt: number;

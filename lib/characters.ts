@@ -4,34 +4,71 @@
  *  look  - what the person wears
  *  scene - where they are
  *  busy  - lines shown while the picture is being made
+ *  words - other words that find it while typing
+ *  style - only when the picture should not look like a photo
  */
-export type Character = { id: string; name: string; as: string; tagline: string; look: string; scene: string; busy: string[] };
+export type Character = { id: string; name: string; as: string; tagline: string; look: string; scene: string; busy: string[]; words: string; style?: string };
 
 export const characters: Character[] = [
   { id: 'royal', name: 'Royal', as: 'Indian royalty', tagline: 'Gold silk, pearls and a palace',
     look: 'Indian royalty in an embroidered gold silk royal outfit that suits them, a jewelled turban or crown and layered pearl necklaces',
-    scene: 'in a grand Rajasthani palace hall', busy: ['Polishing the jewels', 'Opening the palace gates', 'Tying the turban'] },
+    scene: 'in a grand Rajasthani palace hall', busy: ['Polishing the jewels', 'Opening the palace gates', 'Tying the turban'], words: 'maharaja king raja prince rajasthan palace crown turban wedding' },
   { id: 'astronaut', name: 'Astronaut', as: 'an astronaut', tagline: 'One small step on the moon',
     look: 'an astronaut in a detailed plain white space suit with an open neck ring, no helmet, and blank fabric shoulder patches',
-    scene: 'on the surface of the moon with Earth in the black sky', busy: ['Checking the oxygen', 'Counting down', 'Landing on the moon'] },
+    scene: 'on the surface of the moon with Earth in the black sky', busy: ['Checking the oxygen', 'Counting down', 'Landing on the moon'], words: 'space moon nasa rocket planet' },
   { id: 'superhero', name: 'Superhero', as: 'a superhero', tagline: 'Cape on, city below',
     look: 'an original superhero in a deep red and midnight blue armoured suit with a plain chest plate without any symbol, and a long flowing cape',
-    scene: 'on a skyscraper rooftop above a glowing city at dusk', busy: ['Ironing the cape', 'Charging the powers', 'Scanning the city'] },
+    scene: 'on a skyscraper rooftop above a glowing city at dusk', busy: ['Ironing the cape', 'Charging the powers', 'Scanning the city'], words: 'hero cape city power' },
   { id: 'knight', name: 'Knight', as: 'a medieval knight', tagline: 'Steel armour, stone castle',
     look: 'a medieval knight in engraved polished steel plate armour with a dark green cloak and no helmet',
-    scene: 'in front of a stone castle on a misty morning', busy: ['Hammering the armour', 'Lowering the drawbridge', 'Saddling the horse'] },
+    scene: 'in front of a stone castle on a misty morning', busy: ['Hammering the armour', 'Lowering the drawbridge', 'Saddling the horse'], words: 'medieval castle sword armour king' },
   { id: 'samurai', name: 'Samurai', as: 'a samurai', tagline: 'Lacquered armour, blossom',
     look: 'a samurai in traditional black and crimson lacquered armour with silk cords and no helmet',
-    scene: 'in a temple garden with falling cherry blossom', busy: ['Lacing the armour', 'Sweeping the petals', 'Lighting the lanterns'] },
+    scene: 'in a temple garden with falling cherry blossom', busy: ['Lacing the armour', 'Sweeping the petals', 'Lighting the lanterns'], words: 'japan warrior sword blossom' },
   { id: 'wizard', name: 'Wizard', as: 'a wizard', tagline: 'Starry robes, glowing spells',
     look: 'a wizard in deep indigo velvet robes embroidered with silver stars, holding a carved wooden staff with a softly glowing crystal',
-    scene: 'in an ancient candle-lit library full of old books', busy: ['Mixing the potion', 'Reading the old books', 'Waking the crystal'] },
+    scene: 'in an ancient candle-lit library full of old books', busy: ['Mixing the potion', 'Reading the old books', 'Waking the crystal'], words: 'magic witch spell library potion' },
   { id: 'pirate', name: 'Pirate', as: 'a pirate captain', tagline: 'Captain of a stormy sea',
     look: 'a pirate captain in a weathered navy coat with brass buttons, a white shirt, a leather belt and a plain tricorn hat',
-    scene: 'on the wooden deck of a sailing ship at golden sunset', busy: ['Raising the sails', 'Reading the map', 'Following the compass'] },
+    scene: 'on the wooden deck of a sailing ship at golden sunset', busy: ['Raising the sails', 'Reading the map', 'Following the compass'], words: 'ship sea captain treasure' },
   { id: 'detective', name: 'Detective', as: 'a 1940s detective', tagline: 'Trench coat, rain and neon',
     look: 'a 1940s private detective in a beige trench coat, a dark tie and a felt fedora',
-    scene: 'on a rainy city street at night with soft neon reflections', busy: ['Following the clues', 'Turning on the neon', 'Waiting for the rain'] },
+    scene: 'on a rainy city street at night with soft neon reflections', busy: ['Following the clues', 'Turning on the neon', 'Waiting for the rain'], words: 'spy noir film city rain' },
+  { id: 'rockstar', name: 'Rock star', as: 'a rock star on stage', tagline: 'Leather, guitar and lights',
+    look: 'a rock star in a black leather jacket and a plain black t-shirt, holding an electric guitar',
+    scene: 'on a concert stage with purple and amber spotlights and a cheering crowd behind', busy: ['Tuning the guitar', 'Testing the lights', 'Waking the crowd'], words: 'music singer guitar band concert' },
+  { id: 'queen', name: 'Rajput queen', as: 'a royal Rajput person in a palace', tagline: 'Red silk and gold at dusk',
+    look: 'Rajput royalty in a deep red silk outfit that suits them with heavy gold embroidery and traditional kundan jewellery',
+    scene: 'in a lamp-lit Rajasthan palace courtyard at dusk', busy: ['Lighting the lamps', 'Choosing the jewels', 'Folding the silk'], words: 'royal rani princess rajasthan palace wedding bride lehenga' },
+  { id: 'explorer', name: 'Explorer', as: 'an explorer at a lost temple', tagline: 'Jungle mist, lost temple',
+    look: 'an explorer in a khaki field shirt and a wide-brimmed hat, with binoculars around the neck',
+    scene: 'in a misty jungle with sunbeams and an overgrown stone temple', busy: ['Opening the map', 'Crossing the river', 'Finding the temple'], words: 'jungle adventure forest safari travel' },
+  { id: 'racer', name: 'Racing driver', as: 'a racing driver at sunset', tagline: 'Pit lane at sunset',
+    look: 'a racing driver in a plain red and white racing suit without any logos, holding a plain white helmet under one arm',
+    scene: 'in a race track pit lane at sunset', busy: ['Warming the tyres', 'Checking the engine', 'Waiting for green'], words: 'car race sport speed formula' },
+  { id: 'painting', name: 'Oil painting', as: 'a classic oil painting', tagline: 'A portrait for the museum',
+    look: 'the subject of a classical portrait in elegant emerald green silk clothes that suit them',
+    scene: 'against a dark, warm studio background', busy: ['Stretching the canvas', 'Mixing the colours', 'Adding the last stroke'], words: 'art portrait museum canvas classic royal',
+    style: 'A classical oil painting on canvas with visible brush strokes and soft candle light.' },
+  { id: 'neon', name: 'Neon city', as: 'someone from a city of the future', tagline: 'Glowing streets, year 2099',
+    look: 'someone from the future in a sleek black jacket with glowing cyan and pink light strips',
+    scene: 'on a rainy street in a futuristic neon city at night', busy: ['Charging the jacket', 'Switching on the city', 'Calling a flying car'], words: 'future cyberpunk sci-fi night robot' },
+  { id: 'pilot', name: 'Pilot', as: 'a fighter pilot', tagline: 'Ready on the runway',
+    look: 'a fighter pilot in an olive green flight suit with blank patches, holding a plain helmet under one arm',
+    scene: 'on a runway in front of a jet at golden hour', busy: ['Checking the sky', 'Starting the engines', 'Clearing the runway'], words: 'plane jet air force fly sky' },
+  { id: 'chef', name: 'Master chef', as: 'a master chef', tagline: 'Fire in the kitchen',
+    look: 'a master chef in a crisp white double-breasted chef jacket and apron',
+    scene: 'in a busy restaurant kitchen with flames rising from a pan', busy: ['Sharpening the knives', 'Heating the pan', 'Tasting the sauce'], words: 'cook food kitchen restaurant' },
 ];
 
 export const findCharacter = (id: string) => characters.find((c) => c.id === id);
+
+/** Ready ideas that fit what was typed so far, best first. */
+export function findIdeas(typed: string) {
+  const words = typed.toLowerCase().split(/[^\p{L}\p{N}]+/u).filter((w) => w.length > 1 && !/^(an?|the|in|on|at|of|as|me|my|with|and|his|her)$/.test(w));
+  const score = (c: Character) => {
+    const all = `${c.name} ${c.as} ${c.tagline} ${c.words}`.toLowerCase().split(/[^\p{L}\p{N}]+/u);
+    return words.reduce((n, w) => n + (all.some((a) => a.startsWith(w)) ? 1 : 0), 0);
+  };
+  return characters.map((c) => ({ c, n: score(c) })).filter((x) => x.n > 0).sort((a, b) => b.n - a.n).map((x) => x.c);
+}

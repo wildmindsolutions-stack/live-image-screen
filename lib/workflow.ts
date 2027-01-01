@@ -7,9 +7,24 @@ export const STEPS: Record<Mode, number> = { fast: 4, detailed: 40 };
 const FACE_RULES =
   'Waist-up portrait, same camera distance and head size as Picture 1. Change only the clothes, headwear and background. Add nothing to the face. ' +
   'Keep the head, face width, cheeks, jaw, eyes, nose, mouth, facial hair, hair, moles, skin tone, skin brightness, age and expression identical to Picture 1. ' +
-  'The face is fully visible and softly, evenly lit as in Picture 1. Fully clothed. Photorealistic photo with natural lighting. No text, flags or logos.';
+  'The face is fully visible and softly, evenly lit as in Picture 1. Fully clothed.';
+const PHOTO = 'Photorealistic photo with natural lighting.';
+const ART = /paint|sketch|draw|cartoon|anime|comic|manga|pixel|watercolou?r|illustrat|clay|statue|\b3d\b|pixar|ghibli|poster/i;
 
-export const buildPrompt = (c: Character) => `Dress the person in Picture 1 as ${c.look}, ${c.scene}. ${FACE_RULES}`;
+export const buildPrompt = (c: Character) => `Dress the person in Picture 1 as ${c.look}, ${c.scene}. ${FACE_RULES} ${c.style ?? PHOTO} No text, flags or logos.`;
+
+/** For an idea the guest typed. `who` is what the photo shows, such as "man with a short beard", because some ideas make the model swap men and women. */
+export const buildIdeaPrompt = (idea: string, who = 'person') =>
+  `Dress the ${who} in Picture 1 as: ${idea}. The result still shows the same ${who}. Give them a fitting, modest, family-friendly costume and a detailed matching background. ${FACE_RULES} ${ART.test(idea) ? 'Use the art style the idea asks for.' : PHOTO} No text, flags or logos.`;
+
+const CLIP = { class_type: 'CLIPLoader', inputs: { clip_name: 'qwen_2.5_vl_7b_fp8_scaled.safetensors', type: 'qwen_image', device: 'default' } };
+
+/** Asks the language model that the picture model already uses a YES or NO question. See comfy/kirdar_ask.py. */
+export const buildQuestion = ({ system, question, image }: { system: string; question: string; image?: string }) => ({
+  clip: CLIP,
+  ...(image && { load: { class_type: 'LoadImage', inputs: { image } } }),
+  ask: { class_type: 'KirdarAsk', inputs: { clip: ['clip', 0], system, question, ...(image && { image: ['load', 0] }) } },
+});
 
 /** The Qwen-Image-Edit-2511 job in ComfyUI's API format. `image` is the uploaded file name. */
 export function buildWorkflow({ prompt, image, mode, seed }: { prompt: string; image?: string; mode: Mode; seed: number }) {
@@ -18,7 +33,7 @@ export function buildWorkflow({ prompt, image, mode, seed }: { prompt: string; i
   const encode = (text: string) => ({ class_type: 'TextEncodeQwenImageEditPlus', inputs: { clip: ['clip', 0], vae: ['vae', 0], prompt: text, ...ref } });
   return {
     unet: { class_type: 'UNETLoader', inputs: { unet_name: 'qwen_image_edit_2511_int8_convrot.safetensors', weight_dtype: 'default' } },
-    clip: { class_type: 'CLIPLoader', inputs: { clip_name: 'qwen_2.5_vl_7b_fp8_scaled.safetensors', type: 'qwen_image', device: 'default' } },
+    clip: CLIP,
     vae: { class_type: 'VAELoader', inputs: { vae_name: 'qwen_image_vae.safetensors' } },
     ...(fast && { lora: { class_type: 'LoraLoaderModelOnly', inputs: { model: ['unet', 0], lora_name: 'Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors', strength_model: 1 } } }),
     shift: { class_type: 'ModelSamplingAuraFlow', inputs: { model: [fast ? 'lora' : 'unet', 0], shift: 3.1 } },

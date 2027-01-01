@@ -3,18 +3,20 @@ import { copyFile, mkdir, readdir, readFile, rm, writeFile } from 'node:fs/promi
 import path from 'node:path';
 import sharp from 'sharp';
 import { findCharacter } from './characters';
+import { describe, ideaIsFine, pictureIsFine } from './check';
 import { EngineError, interrupt, runWorkflow } from './comfy';
 import type { Creation } from './types';
-import { buildPrompt, buildWorkflow, type Mode, STEPS } from './workflow';
+import { buildIdeaPrompt, buildPrompt, buildWorkflow, type Mode, STEPS } from './workflow';
 
 const DATA = path.join(process.cwd(), 'data', 'creations');
 export const KEEP_MS = 24 * 60 * 60 * 1000;
 const MAX_WAITING = 8;
 const MAX_EACH = 3;
+const MAX_KEPT = 1500;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export const isId = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
 
-type State = { items: Map<string, Creation>; queue: string[]; busy: boolean; promptId?: string; loaded?: Promise<void> };
+type State = { items: Map<string, Creation>; queue: string[]; busy: boolean; promptId?: string; loaded?: Promise<void>; links?: Map<string, Promise<string | undefined>> };
 // Kept on globalThis so it survives hot reloads and is shared by every route.
 const g = globalThis as typeof globalThis & { __booth?: State };
 const state: State = (g.__booth ??= { items: new Map(), queue: [], busy: false });
@@ -47,7 +49,7 @@ async function sweep() {
 }
 
 const owns = (c: Creation | undefined, owner: string): c is Creation => c !== undefined && (c.owner ?? 'local') === owner;
-const view = ({ owner: _, ...c }: Creation): Creation => (c.status === 'queued' ? { ...c, ahead: state.queue.indexOf(c.id) + (state.busy ? 1 : 0) } : c);
+const view = ({ owner: _, share: __, ...c }: Creation): Creation => (c.status === 'queued' ? { ...c, ahead: state.queue.indexOf(c.id) + (state.busy ? 1 : 0) } : c);
 
 /** Every visitor sees only their own pictures. */
 export async function list(owner: string) {
@@ -65,12 +67,16 @@ export async function file(id: string, name: 'photo' | 'result', owner: string) 
 
 export class InputError extends Error {}
 
-export async function create(input: { owner: string; photo?: Buffer; sourceId?: string; session: string; characterId: string; mode: Mode }) {
+export async function create(input: { owner: string; photo?: Buffer; sourceId?: string; session: string; characterId: string; idea?: string; mode: Mode }) {
   await ready();
-  if (!findCharacter(input.characterId)) throw new InputError('Pick a character first.');
-  if (state.queue.length >= MAX_WAITING) throw new InputError('The queue is full. Wait for a picture to finish.');
+  const ar = input.characterId === 'ar';
+  // One line of plain text, without quotes or brackets that could confuse the AI.
+  const idea = ar || input.characterId === 'custom' ? input.idea?.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}\p{P}\p{Zs}]|["“”<>{}|\\]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) : undefined;
+  if (ar ? !input.photo : idea !== undefined ? idea.length < 3 : !findCharacter(input.characterId)) throw new InputError('Type an idea or pick a character first.');
+  if (state.items.size >= MAX_KEPT) throw new InputError('The booth is full right now. Try again later.');
+  if (!ar && state.queue.length >= MAX_WAITING) throw new InputError('The queue is full. Wait for a picture to finish.');
   const waiting = [...state.items.values()].filter((c) => owns(c, input.owner) && (c.status === 'queued' || c.status === 'running')).length;
-  if (waiting >= MAX_EACH) throw new InputError(`You already have ${MAX_EACH} pictures on the way. Wait for one to finish.`);
+  if (!ar && waiting >= MAX_EACH) throw new InputError(`You already have ${MAX_EACH} pictures on the way. Wait for one to finish.`);
   const id = randomUUID();
   const target = path.join(dir(id), 'photo.jpg');
   let size: { width: number; height: number };
@@ -92,11 +98,13 @@ export async function create(input: { owner: string; photo?: Buffer; sourceId?: 
     size = out.info;
   }
   const c: Creation = {
-    id, owner: input.owner, session: input.session, characterId: input.characterId, mode: input.mode, status: 'queued',
+    id, owner: input.owner, session: input.session, characterId: input.characterId, idea, mode: input.mode, status: ar ? 'done' : 'queued',
     createdAt: Date.now(), step: 0, steps: STEPS[input.mode], width: size.width, height: size.height,
   };
+  if (ar) await copyFile(target, path.join(dir(id), 'result.jpg')); // Already finished on the guest's screen.
   await save(c);
   state.items.set(id, c);
+  if (ar) return view(c);
   state.queue.push(id);
   void pump();
   return view(c);
@@ -121,16 +129,23 @@ async function make(c: Creation) {
   c.status = 'running';
   c.startedAt = Date.now();
   try {
-    const prompt = buildPrompt(findCharacter(c.characterId)!);
+    const onStart = (promptId: string) => {
+      state.promptId = promptId;
+      if (!state.items.has(c.id)) void interrupt(promptId); // Deleted while it was being sent.
+    };
+    if (c.idea && !(await ideaIsFine(c.idea, { onStart }))) throw new EngineError('That idea doesn’t suit a family photo booth. Try a different one.');
+    if (!state.items.has(c.id)) return;
+    const photo = await readFile(path.join(dir(c.id), 'photo.jpg'));
+    const prompt = c.idea ? buildIdeaPrompt(c.idea, await describe(photo, { onStart })) : buildPrompt(findCharacter(c.characterId)!);
+    if (!state.items.has(c.id)) return;
     const png = await runWorkflow({
-      photo: await readFile(path.join(dir(c.id), 'photo.jpg')),
+      photo,
       build: (image) => buildWorkflow({ prompt, image, mode: c.mode, seed: randomInt(2 ** 47) }),
-      onStart: (promptId) => {
-        state.promptId = promptId;
-        if (!state.items.has(c.id)) void interrupt(promptId); // Deleted while it was being sent.
-      },
+      onStart,
       onProgress: (step, steps) => Object.assign(c, { step, steps }),
     });
+    if (!state.items.has(c.id)) return;
+    if (c.idea && !(await pictureIsFine(png, { onStart }))) throw new EngineError('That picture didn’t turn out right for a family photo booth. Try a different idea.');
     if (!state.items.has(c.id)) return;
     const out = await sharp(png).jpeg({ quality: 95, chromaSubsampling: '4:4:4' })
       .withExif({ IFD0: { ImageDescription: 'AI-generated picture', Software: 'Kirdar / Qwen-Image-Edit-2511' } })
@@ -162,4 +177,36 @@ async function drop(c: Creation) {
 export async function removeSession(session: string, owner: string) {
   await ready();
   for (const c of [...state.items.values()]) if (c.session === session && owns(c, owner)) await drop(c);
+}
+
+/** Makes the secret link for one finished picture. It stops working when the picture is deleted. */
+export async function share(id: string, owner: string) {
+  await ready();
+  const c = state.items.get(id);
+  if (!owns(c, owner) || c.status !== 'done') return;
+  if (c.share) return c.share;
+  // One check per picture, however often the page asks. It goes on while the page waits and asks again.
+  const links = (state.links ??= new Map());
+  let making = links.get(id);
+  if (!making) {
+    making = makeLink(c).finally(() => links.delete(id));
+    making.catch(() => {}); // The page may have stopped waiting.
+    links.set(id, making);
+  }
+  return Promise.race([making, new Promise<never>((_, no) => setTimeout(() => no(new EngineError('The AI computer is busy.')), 15_000).unref())]);
+}
+
+async function makeLink(c: Creation) {
+  // AR photos have not been seen by the AI yet, and a link can be opened by anyone who has it.
+  if (c.characterId === 'ar' && !(await pictureIsFine(await readFile(path.join(dir(c.id), 'result.jpg'))))) throw new InputError('This photo can’t be shared from the booth.');
+  if (!state.items.has(c.id)) return; // Deleted in the meantime.
+  c.share = randomUUID();
+  await save(c);
+  return c.share;
+}
+
+export async function shared(token: string) {
+  await ready();
+  const c = [...state.items.values()].find((x) => x.share === token && x.createdAt > Date.now() - KEEP_MS);
+  return c && { c, data: await readFile(path.join(dir(c.id), 'result.jpg')) };
 }

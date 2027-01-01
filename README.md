@@ -1,11 +1,14 @@
 # Kirdar
 
-Take a photo, pick a character, and get a picture of yourself as that character. Everything runs on this PC.
+Take a photo, pick a character or type any idea, and get a picture of yourself as that character. Everything runs on this PC.
 
 - **Start:** double-click `Start.bat`, then use http://localhost:3200. Keep the window open. Close it to stop.
 - **Needs:** ComfyUI and the Qwen-Image-Edit-2511 files in `D:\ComfyUI`.
 - **Add a character:** copy a block in `lib/characters.ts`, change the text, run `npm run previews <id>` while ComfyUI is on, then start the app again.
 - **Face rules:** the prompt that keeps the face the same is in `lib/workflow.ts`. Do not name things such as "glasses" there, because the model then adds them.
+- **Typed ideas:** the AI checks each typed idea and its picture, and refuses anything that does not suit a family booth. The rules are in `lib/check.ts`. They need the small ComfyUI add-on in `comfy/kirdar_ask.py`, which `Start.bat` copies into ComfyUI.
+- **Live AR:** the scenes are in `components/arScenes.ts` and their pictures in `public/ar/`, made with `node scripts/make-ar.ts <name>`. The camera effect runs in the visitor's browser, which downloads the cut-out model from Google and jsDelivr.
+- **Sending:** WhatsApp and email open the visitor's own app with a link to the picture. Anyone with the link can see it until the picture is deleted.
 - **Photos:** kept in `data/` and deleted after 24 hours, or at once with the bin button. Expired photos are removed while the app is running or the next time it starts.
 
 ## Use it from any device
