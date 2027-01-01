@@ -4,6 +4,9 @@ The picture model redraws the face from a small copy of the photo, which changes
 finds the face in both pictures, moves, turns and scales the real one onto the drawn one, gives it the light of the
 new scene and blends the edge. KirdarClose cuts out a large close-up first, so the AI can change only the expression
 on it and lose very little of the person. scripts/start.mjs copies this file to ComfyUI/custom_nodes.
+
+The placed face is normally only the guide. KirdarHead cuts out the head, FLUX.2 generates it again in the light of the
+scene, and KirdarBlend puts it back, so no pasted face is left in the picture.
 """
 import logging
 
@@ -219,4 +222,71 @@ class KirdarFace:
         return (torch.from_numpy(out.astype(np.float32) / 255)[None],)
 
 
-NODE_CLASS_MAPPINGS = {"KirdarFace": KirdarFace, "KirdarClose": KirdarClose}
+class KirdarHead:
+    """A large square cut-out of the head, and where it came from. A group has no single head, so its spot is None."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"face_model": ("FACE_DETECTION_MODEL",), "photo": ("IMAGE",), "picture": ("IMAGE",), "size": ("INT", {"default": 1024, "min": 512, "max": 1536, "step": 16})}}
+
+    RETURN_TYPES = ("IMAGE", "KIRDAR_SPOT")
+    FUNCTION = "cut"
+    CATEGORY = "kirdar"
+
+    def cut(self, face_model, photo, picture, size):
+        ph, pic = _image_to_uint8(photo[:1])[0], _image_to_uint8(picture[:1])[0]
+        h, w = pic.shape[:2]
+        real, drawn = _main(_find(face_model, ph)), _find(face_model, pic)
+        drawn = _main([d for d in drawn if any(_off(r, d) < LIMIT for r in real)])
+        if len(real) != 1 or len(drawn) != 1:
+            logging.info(f"[kirdar] no new head: faces in the photo {len(real)}, in the picture {len(drawn)}")
+            return (torch.zeros(1, size, size, 3), None)
+        lm = drawn[0]["landmarks_xy"]
+        top, height = lm[:, 1].min(), np.ptp(lm[:, 1])
+        side = int(min(height * 2.3, w, h))
+        x0 = int(np.clip((lm[:, 0].min() + lm[:, 0].max() - side) / 2, 0, w - side))
+        y0 = int(np.clip(top + height * 0.42 - side / 2, 0, h - side))
+        cut = Image.fromarray(pic[y0 : y0 + side, x0 : x0 + side]).resize((size, size), Image.Resampling.LANCZOS)
+        return (torch.from_numpy(np.asarray(cut, np.float32) / 255)[None], (x0, y0, side, real[0]))
+
+
+class KirdarBlend:
+    """Puts the generated head back with a soft edge. If it is no longer the same person, the placed face stays."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"face_model": ("FACE_DETECTION_MODEL",), "picture": ("IMAGE",), "spot": ("KIRDAR_SPOT",), "head": ("IMAGE", {"lazy": True})}}
+
+    RETURN_TYPES = ("IMAGE",)
+    FUNCTION = "blend"
+    CATEGORY = "kirdar"
+
+    def check_lazy_status(self, face_model, picture, spot, head=None):
+        return ["head"] if spot is not None and head is None else []  # A group skips the extra work.
+
+    def blend(self, face_model, picture, spot, head=None):
+        if spot is None or head is None:
+            return (picture,)
+        x0, y0, side, real = spot
+        new = _image_to_uint8(head[:1])[0]
+        found = _main(_find(face_model, new))
+        if len(found) != 1:
+            logging.info("[kirdar] no face in the new head, so the placed one stays")
+            return (picture,)
+        a, b = (f["landmarks_xy"].astype(float)[STIFF] for f in (real, found[0]))
+        off = _fit(a, b)[2] / np.linalg.norm(b[-1] - b[-2])
+        logging.info(f"[kirdar] the new head is off by {off:.3f} of the eye distance")
+        if off > LIMIT:
+            return (picture,)
+        new = np.asarray(Image.fromarray(new).resize((side, side), Image.Resampling.LANCZOS), np.float32) / 255
+        edge = max(2, round(side * 0.09))
+        mask = np.zeros((side, side), np.float32)
+        mask[edge:-edge, edge:-edge] = 1
+        mask = _blur(mask, edge / 2.5)
+        out = picture[:1, ..., :3].clone()
+        old = out[0, y0 : y0 + side, x0 : x0 + side].cpu().numpy()
+        out[0, y0 : y0 + side, x0 : x0 + side] = torch.from_numpy(old * (1 - mask) + new * mask)
+        return (out,)
+
+
+NODE_CLASS_MAPPINGS = {"KirdarFace": KirdarFace, "KirdarClose": KirdarClose, "KirdarHead": KirdarHead, "KirdarBlend": KirdarBlend}

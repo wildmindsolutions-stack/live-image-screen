@@ -23,6 +23,13 @@ export const MOODS: Record<Mood, string> = {
 const buildMoodPrompt = (mood: Mood) =>
   `Change only the facial expression of the person in Picture 1 to ${MOODS[mood]}. It is subtle, natural and real. This is the same person at the same age: keep the face shape, eyes, nose, lips, hair, skin and everything on the face exactly as they are, add no marks, ` +
   'and keep the head position, head size, camera, light, clothes and background identical to Picture 1. Photorealistic photo.';
+/** The words this add-on was trained with. Do not name spots, pores or earrings here: FLUX.2 would draw them. */
+const buildHeadPrompt = (mood: Mood) =>
+  'head_swap: start with Picture 1 as the base image, keeping its lighting, environment, and background. remove the head from Picture 1 completely and replace it with the head from Picture 2, ' +
+  'strictly preserving the face shape, jaw, eyebrows, eyes, nose, lips, hair and skin of Picture 2. copy only the head rotation from Picture 1. Keep the hat, crown, helmet or head covering of Picture 1, ' +
+  `the body, clothing, pose, framing, and background intact. The expression is ${MOODS[mood]}. Lit by the light of Picture 1, natural photo.`;
+/** Also from the add-on: makes the picture look like a real photo. */
+const REALISTIC = ' transform the image to realistic photograph. add realistic details to the corrupted image. restore high frequence details from the corrupted image.';
 const ART = /paint|sketch|draw|cartoon|anime|comic|manga|pixel|watercolou?r|illustrat|clay|statue|\b3d\b|pixar|ghibli|poster/i;
 
 /** A real face gets its expression in a later step, so it is drawn relaxed. The drawn forehead stays in the picture, and an acted expression would leave its wrinkles there. */
@@ -56,32 +63,42 @@ export const buildQuestion = ({ system, question, image, length = 8 }: { system:
 
 /** Megapixels of the drawn picture. The face step makes it 1.5 times larger on each side. */
 const SIZE: Record<Mode, number> = { fast: 1, detailed: 1.7 };
+/** Side of the generated head in pixels. */
+const HEAD = 1024;
+
+/** `FACE_STEP=placed` in .env.local goes back to the older way, where the real face itself stays in the picture. */
+const PLACED = process.env.FACE_STEP === 'placed';
 
 /**
  * The job in ComfyUI's API format. `image` is the uploaded file name.
- * FLUX.2 Klein draws the character and the place. Qwen-Image-Edit only changes the expression on a close-up, because
- * in tests FLUX.2 changed the person there (it removed beards and added them to women).
+ * FLUX.2 Klein draws the character and the place. The real face is then placed on it as a guide, and FLUX.2 generates
+ * the whole head again from a close-up of the photo, so the face is the guest's and has the light of the scene.
+ * The older way (`placed`) keeps the real face and lets Qwen-Image-Edit change its expression on a close-up.
  */
-export function buildWorkflow({ prompt, image, mode, seed, realFace, mood }: { prompt: string; image?: string; mode: Mode; seed: number; realFace?: boolean; mood?: Mood }) {
-  const reference = (conditioning: string) => ({ class_type: 'ReferenceLatent', inputs: { conditioning: [conditioning, 0], latent: ['latent', 0] } });
+export function buildWorkflow({ prompt, image, mode, seed, realFace, mood, placed = PLACED }: { prompt: string; image?: string; mode: Mode; seed: number; realFace?: boolean; mood?: Mood; placed?: boolean }) {
   const askMood = (text: string) => ({ class_type: 'TextEncodeQwenImageEditPlus', inputs: { clip: ['moodClip', 0], vae: ['moodVae', 0], prompt: text, image1: ['close', 0] } });
+  const lora = (model: string, lora_name: string, strength_model: number) => ({ class_type: 'LoraLoaderModelOnly', inputs: { model: [model, 0], lora_name, strength_model } });
+  const see = (conditioning: string, latent: string) => ({ class_type: 'ReferenceLatent', inputs: { conditioning: [conditioning, 0], latent: [latent, 0] } });
+  const real = image && realFace;
+  const newHead = real && mood && !placed;
+  const oldWay = real && mood && placed;
   const width = image ? ['size', 0] : 896;
   const height = image ? ['size', 1] : 1152;
   return {
     unet: { class_type: 'UNETLoader', inputs: { unet_name: 'flux-2-klein-4b.safetensors', weight_dtype: 'default' } },
     clip: { class_type: 'CLIPLoader', inputs: { clip_name: 'qwen_3_4b.safetensors', type: 'flux2', device: 'default' } },
     vae: { class_type: 'VAELoader', inputs: { vae_name: 'flux2-vae.safetensors' } },
-    pos: { class_type: 'CLIPTextEncode', inputs: { clip: ['clip', 0], text: prompt } },
+    pos: { class_type: 'CLIPTextEncode', inputs: { clip: ['clip', 0], text: newHead ? prompt + REALISTIC : prompt } },
     neg: { class_type: 'ConditioningZeroOut', inputs: { conditioning: ['pos', 0] } },
     ...(image && {
       load: { class_type: 'LoadImage', inputs: { image } },
       scale: { class_type: 'ImageScaleToTotalPixels', inputs: { image: ['load', 0], upscale_method: 'lanczos', megapixels: SIZE[mode], resolution_steps: 16 } },
       size: { class_type: 'GetImageSize', inputs: { image: ['scale', 0] } },
       latent: { class_type: 'VAEEncode', inputs: { pixels: ['scale', 0], vae: ['vae', 0] } },
-      posPhoto: reference('pos'),
-      negPhoto: reference('neg'),
+      posPhoto: see('pos', 'latent'),
+      negPhoto: see('neg', 'latent'),
     }),
-    guide: { class_type: 'CFGGuider', inputs: { model: ['unet', 0], positive: [image ? 'posPhoto' : 'pos', 0], negative: [image ? 'negPhoto' : 'neg', 0], cfg: 1 } },
+    guide: { class_type: 'CFGGuider', inputs: { model: [newHead ? 'photoLora' : 'unet', 0], positive: [image ? 'posPhoto' : 'pos', 0], negative: [image ? 'negPhoto' : 'neg', 0], cfg: 1 } },
     noise: { class_type: 'RandomNoise', inputs: { noise_seed: seed } },
     sampler: { class_type: 'KSamplerSelect', inputs: { sampler_name: 'euler' } },
     sigmas: { class_type: 'Flux2Scheduler', inputs: { steps: STEPS[mode], width, height } },
@@ -89,12 +106,35 @@ export function buildWorkflow({ prompt, image, mode, seed, realFace, mood }: { p
     sample: { class_type: 'SamplerCustomAdvanced', inputs: { noise: ['noise', 0], guider: ['guide', 0], sampler: ['sampler', 0], sigmas: ['sigmas', 0], latent_image: ['empty', 0] } },
     decode: { class_type: 'VAEDecode', inputs: { samples: ['sample', 0], vae: ['vae', 0] } },
     // Puts the face from the photo onto the drawn one and makes the picture 1.5 times larger. See comfy/kirdar_face.py.
-    ...(image && realFace && {
+    ...(real && {
       faces: { class_type: 'LoadMediaPipeFaceLandmarker', inputs: { model_name: 'mediapipe_face_fp32.safetensors' } },
-      place: { class_type: 'KirdarFace', inputs: { face_model: ['faces', 0], photo: ['load', 0], picture: ['decode', 0], enlarge: 1.5, light: 0.9, ...(mood && { close: ['moodDecode', 0] }) } },
+      place: { class_type: 'KirdarFace', inputs: { face_model: ['faces', 0], photo: ['load', 0], picture: ['decode', 0], enlarge: 1.5, light: 0.9, ...(oldWay && { close: ['moodDecode', 0] }) } },
     }),
-    // Gives a close-up of the real face the expression that suits the scene.
-    ...(image && realFace && mood && {
+    // Generates the head again on a large cut-out. KirdarBlend skips this for a group.
+    ...(newHead && {
+      photoLora: lora('unet', 'f2k_4B_consist_20260314.safetensors', 0.6),
+      headLora: lora('unet', 'bfs_head_v1_flux-klein_4b.safetensors', 1),
+      close: { class_type: 'KirdarClose', inputs: { face_model: ['faces', 0], photo: ['load', 0], size: 1024 } },
+      closeLatent: { class_type: 'VAEEncode', inputs: { pixels: ['close', 0], vae: ['vae', 0] } },
+      head: { class_type: 'KirdarHead', inputs: { face_model: ['faces', 0], photo: ['load', 0], picture: ['place', 0], size: HEAD } },
+      headLatent: { class_type: 'VAEEncode', inputs: { pixels: ['head', 0], vae: ['vae', 0] } },
+      headPos: { class_type: 'CLIPTextEncode', inputs: { clip: ['clip', 0], text: buildHeadPrompt(mood) } },
+      headNeg: { class_type: 'ConditioningZeroOut', inputs: { conditioning: ['headPos', 0] } },
+      headPos1: see('headPos', 'headLatent'),
+      headNeg1: see('headNeg', 'headLatent'),
+      headPos2: see('headPos1', 'closeLatent'),
+      headNeg2: see('headNeg1', 'closeLatent'),
+      headGuide: { class_type: 'CFGGuider', inputs: { model: ['headLora', 0], positive: ['headPos2', 0], negative: ['headNeg2', 0], cfg: 1 } },
+      // Always the same noise: some others put small marks on the chin and neck. The drawing itself still varies.
+      headNoise: { class_type: 'RandomNoise', inputs: { noise_seed: 4 } },
+      headSigmas: { class_type: 'Flux2Scheduler', inputs: { steps: 4, width: HEAD, height: HEAD } },
+      headEmpty: { class_type: 'EmptyFlux2LatentImage', inputs: { width: HEAD, height: HEAD, batch_size: 1 } },
+      headSample: { class_type: 'SamplerCustomAdvanced', inputs: { noise: ['headNoise', 0], guider: ['headGuide', 0], sampler: ['sampler', 0], sigmas: ['headSigmas', 0], latent_image: ['headEmpty', 0] } },
+      headDecode: { class_type: 'VAEDecode', inputs: { samples: ['headSample', 0], vae: ['vae', 0] } },
+      blend: { class_type: 'KirdarBlend', inputs: { face_model: ['faces', 0], picture: ['place', 0], spot: ['head', 1], head: ['headDecode', 0] } },
+    }),
+    // The older way: gives a close-up of the real face the expression that suits the scene.
+    ...(oldWay && {
       close: { class_type: 'KirdarClose', inputs: { face_model: ['faces', 0], photo: ['load', 0], size: 768 } },
       moodUnet: { class_type: 'UNETLoader', inputs: { unet_name: 'qwen_image_edit_2511_int8_convrot.safetensors', weight_dtype: 'default' } },
       moodLora: { class_type: 'LoraLoaderModelOnly', inputs: { model: ['moodUnet', 0], lora_name: 'Qwen-Image-Edit-2511-Lightning-4steps-V1.0-bf16.safetensors', strength_model: 1 } },
@@ -112,6 +152,6 @@ export function buildWorkflow({ prompt, image, mode, seed, realFace, mood }: { p
       moodDecode: { class_type: 'VAEDecode', inputs: { samples: ['moodSample', 0], vae: ['moodVae', 0] } },
     }),
     // PreviewImage writes to ComfyUI's temp folder only, so nothing piles up in its output folder.
-    save: { class_type: 'PreviewImage', inputs: { images: [image && realFace ? 'place' : 'decode', 0] } },
+    save: { class_type: 'PreviewImage', inputs: { images: [newHead ? 'blend' : real ? 'place' : 'decode', 0] } },
   };
 }
