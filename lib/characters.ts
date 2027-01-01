@@ -38,7 +38,7 @@ export const characters: Character[] = [
     look: 'a rock star in a black leather jacket and a plain black t-shirt, holding an electric guitar',
     scene: 'on a concert stage with purple and amber spotlights and a cheering crowd behind', busy: ['Tuning the guitar', 'Testing the lights', 'Waking the crowd'], words: 'music singer guitar band concert' },
   { id: 'queen', name: 'Rajput queen', as: 'a royal Rajput person in a palace', tagline: 'Red silk and gold at dusk',
-    look: 'Rajput royalty in a deep red silk outfit that suits them with heavy gold embroidery and traditional kundan jewellery',
+    look: 'Rajput royalty in a deep red silk outfit that suits them with heavy gold embroidery, a kundan necklace, earrings and a forehead jewel',
     scene: 'in a lamp-lit Rajasthan palace courtyard at dusk', busy: ['Lighting the lamps', 'Choosing the jewels', 'Folding the silk'], words: 'royal rani princess rajasthan palace wedding bride lehenga' },
   { id: 'explorer', name: 'Explorer', as: 'an explorer at a lost temple', tagline: 'Jungle mist, lost temple',
     look: 'an explorer in a khaki field shirt and a wide-brimmed hat, with binoculars around the neck',

@@ -6,7 +6,7 @@ import { findCharacter } from './characters';
 import { describe, ideaIsFine, pictureIsFine } from './check';
 import { EngineError, interrupt, runWorkflow } from './comfy';
 import type { Creation } from './types';
-import { buildIdeaPrompt, buildPrompt, buildWorkflow, type Mode, STEPS } from './workflow';
+import { buildIdeaPrompt, buildPrompt, buildWorkflow, type Mode, STEPS, wantsRealFace } from './workflow';
 
 const DATA = path.join(process.cwd(), 'data', 'creations');
 export const KEEP_MS = 24 * 60 * 60 * 1000;
@@ -140,7 +140,7 @@ async function make(c: Creation) {
     if (!state.items.has(c.id)) return;
     const png = await runWorkflow({
       photo,
-      build: (image) => buildWorkflow({ prompt, image, mode: c.mode, seed: randomInt(2 ** 47) }),
+      build: (image) => buildWorkflow({ prompt, image, mode: c.mode, seed: randomInt(2 ** 47), realFace: wantsRealFace(c.idea ?? findCharacter(c.characterId)!) }),
       onStart,
       onProgress: (step, steps) => Object.assign(c, { step, steps }),
     });

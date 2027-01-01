@@ -1,0 +1,160 @@
+"""Puts the guest's own face into the finished picture, so it is really them and not an AI copy.
+
+The picture model redraws the face from a small copy of the photo, which changes it a little every time. This step
+finds the face in both pictures, moves, turns and scales the real one onto the drawn one, gives it the light of the
+new scene and blends the edge. scripts/start.mjs copies this file to ComfyUI/custom_nodes.
+"""
+import logging
+
+import numpy as np
+import torch
+import torch.nn.functional as F
+from PIL import Image, ImageDraw
+
+from comfy_extras.nodes_mediapipe import _image_to_uint8, _ordered_rings
+
+# Points that move little with the expression: eye corners, pupils, bridge and base of the nose, mouth corners.
+FIT = [33, 133, 362, 263, 468, 473, 168, 6, 1, 2, 61, 291]
+BROWS = [70, 63, 105, 66, 107, 336, 296, 334, 293, 300]
+CHIN = 152
+
+
+def _fit(src, dst):
+    """The move, turn and scale that brings src closest to dst, and how far off it still is."""
+    ms, md = src.mean(0), dst.mean(0)
+    a, b = src - ms, dst - md
+    u, s, vt = np.linalg.svd(b.T @ a)
+    flip = np.diag([1.0, np.sign(np.linalg.det(u @ vt))])
+    m = (np.trace(np.diag(s) @ flip) / (a**2).sum()) * (u @ flip @ vt)
+    t = md - m @ ms
+    return m, t, np.sqrt((((src @ m.T + t) - dst) ** 2).sum(1).mean())
+
+
+def _blur(a, sigma):
+    x = torch.from_numpy(np.array(a, dtype=np.float32))
+    x = (x[..., None] if x.ndim == 2 else x).permute(2, 0, 1)[:, None]
+    r = max(1, int(sigma * 3))
+    k = torch.exp(-torch.arange(-r, r + 1).float() ** 2 / (2 * sigma * sigma))
+    k = k / k.sum()
+    x = F.conv2d(F.pad(x, (r, r, 0, 0), mode="replicate"), k[None, None, None, :])
+    x = F.conv2d(F.pad(x, (0, 0, r, r), mode="replicate"), k[None, None, :, None])
+    return x[:, 0].permute(1, 2, 0).numpy()
+
+
+def _outline(lm, ring):
+    """The face from just above the eyebrows to the chin. The forehead stays as drawn, because a hat may cover it."""
+    up = lm[BROWS].mean(0) - lm[CHIN]
+    height = np.linalg.norm(up)
+    up = up / height
+    pts = lm[ring] - lm[CHIN]
+    along = pts @ up
+    top = (lm[BROWS] - lm[CHIN]) @ up
+    limit = top.max() + 0.05 * height
+    pts = pts - np.maximum(along - limit, 0)[:, None] * up
+    pts = pts + lm[CHIN]
+    middle = pts.mean(0)
+    return middle + (pts - middle) * 0.95
+
+
+def _place(photo, out, src, dst, ring, light):
+    m, t, off = _fit(src[FIT], dst[FIT])
+    eyes = np.linalg.norm(dst[468] - dst[473])
+    logging.info(f"[kirdar] face scale {np.sqrt(abs(np.linalg.det(m))):.2f}, off by {off / eyes:.3f} of the eye distance")
+    if off > 0.16 * eyes:
+        return out  # The new face looks another way, so the real one would sit wrong.
+    outline = _outline(src, ring) @ m.T + t
+    width = np.ptp(outline[:, 0])
+    pad = int(width * 0.6)
+    h, w = out.shape[:2]
+    x0, y0 = np.maximum(np.floor(outline.min(0)).astype(int) - pad, 0)
+    x1, y1 = np.minimum(np.ceil(outline.max(0)).astype(int) + pad, [w, h])
+    size = (int(x1 - x0), int(y1 - y0))
+    inv = np.linalg.inv(m)
+    o = inv @ (np.array([x0, y0]) - t)
+    k = np.sqrt(abs(np.linalg.det(inv)))
+    src_img = Image.fromarray(photo)
+    if k > 1.3:  # Shrinking a lot: soften first, or fine hair turns into noise.
+        src_img = Image.fromarray(np.clip(_blur(photo, 0.35 * k), 0, 255).astype(np.uint8))
+    real = np.asarray(src_img.transform(size, Image.Transform.AFFINE, (inv[0, 0], inv[0, 1], o[0], inv[1, 0], inv[1, 1], o[1]), Image.Resampling.BICUBIC), np.float32)
+    mask = Image.new("L", size)
+    ImageDraw.Draw(mask).polygon([tuple(p) for p in outline - [x0, y0]], fill=255)
+    hard = np.asarray(mask, np.float32)[..., None] / 255
+    drawn = out[y0:y1, x0:x1].astype(np.float32)
+    # Light and colour of the new scene: the broad brightness comes from the drawn face, the details from the real one.
+    s = width * 0.15
+    weight = np.maximum(_blur(hard, s), 1e-3)
+    ratio = (_blur(drawn * hard, s) / weight + 6) / (_blur(real * hard, s) / weight + 6)
+    real = real * (1 - light + light * np.clip(ratio, 0.35, 2.5))
+    # The same contrast too, or a face from a bright room looks misty in a dark scene.
+    inside = hard[..., 0] > 0.5
+    grey_r, grey_d = real.mean(2), drawn.mean(2)
+    fine_r, fine_d = (g - _blur(g, s)[..., 0] for g in (grey_r, grey_d))
+    gain = float(np.clip(fine_d[inside].std() / max(fine_r[inside].std(), 1), 0.9, 1.25))
+    real = np.clip(real + (fine_r * (gain - 1) * light)[..., None], 0, 255)
+    edge = width * 0.045
+    soft = np.clip(_blur(hard, edge) * 2 - 1, 0, 1)  # Fades out inside the outline only.
+    soft = soft * soft * (3 - 2 * soft)
+    out = out.copy()
+    out[y0:y1, x0:x1] = np.clip(drawn * (1 - soft) + real * soft + 0.5, 0, 255).astype(np.uint8)
+    return out
+
+
+def _closer(out, lm, enlarge):
+    """Crops a picture that shows the face too small. It only uses up the extra size, so nothing gets blurred."""
+    h, w = out.shape[:2]
+    zoom = min(0.25 * h / np.ptp(lm[:, 1]), enlarge, 1.5)
+    if zoom < 1.05:
+        return out
+    cw, ch = round(w / zoom), round(h / zoom)
+    x, y = lm.mean(0)
+    x0 = int(np.clip(x - cw / 2, 0, w - cw))
+    y0 = int(np.clip(y - ch * 0.38, 0, h - ch))  # Leaves room for hats.
+    return out[y0 : y0 + ch, x0 : x0 + cw].copy()
+
+
+class KirdarFace:
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {
+            "required": {
+                "face_model": ("FACE_DETECTION_MODEL",),
+                "photo": ("IMAGE",),
+                "picture": ("IMAGE",),
+                "enlarge": ("FLOAT", {"default": 1.5, "min": 1.0, "max": 2.0, "step": 0.1}),
+                "light": ("FLOAT", {"default": 0.9, "min": 0.0, "max": 1.0, "step": 0.05}),
+            }
+        }
+
+    RETURN_TYPES = ("IMAGE",)
+    FUNCTION = "place"
+    CATEGORY = "kirdar"
+
+    def place(self, face_model, photo, picture, enlarge, light):
+        ph, pic = _image_to_uint8(photo[:1])[0], _image_to_uint8(picture[:1])[0]
+        find = lambda a: max((face_model.detect_batch([a], num_faces=8, score_thresh=0.5, variant=v)[0] for v in ("short", "full")), key=len)
+        out = np.asarray(Image.fromarray(pic).resize((round(pic.shape[1] * enlarge), round(pic.shape[0] * enlarge)), Image.Resampling.LANCZOS))
+        size = lambda f: np.ptp(f["landmarks_xy"][:, 1])
+        main = lambda faces: [f for f in faces if size(f) > 0.4 * max(map(size, faces))]  # Not the people far behind.
+        real, drawn = main(find(ph)), main(find(pic))
+        ring = _ordered_rings(face_model.connection_sets["face_oval"])[0]
+        middle = lambda f, a: f["landmarks_xy"].mean(0) / [a.shape[1], a.shape[0]]
+        logging.info(f"[kirdar] faces in the photo: {len(real)}, in the picture: {len(drawn)}")
+        if len(real) == len(drawn):  # A group keeps its order from left to right.
+            for faces in (real, drawn):
+                faces.sort(key=lambda f: f["landmarks_xy"][:, 0].mean())
+            pairs = [(0, i, i) for i in range(len(real))]
+        else:
+            pairs = sorted((float(np.linalg.norm(middle(r, ph) - middle(d, pic))), i, j) for i, r in enumerate(real) for j, d in enumerate(drawn))
+        used_r, used_d = set(), set()
+        for _, i, j in pairs:
+            if i in used_r or j in used_d:
+                continue
+            used_r.add(i)
+            used_d.add(j)
+            out = _place(ph, out, real[i]["landmarks_xy"].astype(float), drawn[j]["landmarks_xy"].astype(float) * enlarge, ring, light)
+        if len(drawn) == 1:
+            out = _closer(out, drawn[0]["landmarks_xy"] * enlarge, enlarge)
+        return (torch.from_numpy(out.astype(np.float32) / 255)[None],)
+
+
+NODE_CLASS_MAPPINGS = {"KirdarFace": KirdarFace}

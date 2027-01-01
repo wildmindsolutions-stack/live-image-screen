@@ -13,6 +13,9 @@ const ART = /paint|sketch|draw|cartoon|anime|comic|manga|pixel|watercolou?r|illu
 
 export const buildPrompt = (c: Character) => `Dress the person in Picture 1 as ${c.look}, ${c.scene}. ${FACE_RULES} ${c.style ?? PHOTO} No text, flags or logos.`;
 
+/** Painted and drawn styles need a drawn face. All others get the guest's real face from the photo. */
+export const wantsRealFace = (of: Character | string) => (typeof of === 'string' ? !ART.test(of) : !of.style);
+
 /** For an idea the guest typed. `who` is what the photo shows, such as "man with a short beard", because some ideas make the model swap men and women. */
 export const buildIdeaPrompt = (idea: string, who = 'person') =>
   `Dress the ${who} in Picture 1 as: ${idea}. The result still shows the same ${who}. Give them a fitting, modest, family-friendly costume and a detailed matching background. ${FACE_RULES} ${ART.test(idea) ? 'Use the art style the idea asks for.' : PHOTO} No text, flags or logos.`;
@@ -27,7 +30,7 @@ export const buildQuestion = ({ system, question, image }: { system: string; que
 });
 
 /** The Qwen-Image-Edit-2511 job in ComfyUI's API format. `image` is the uploaded file name. */
-export function buildWorkflow({ prompt, image, mode, seed }: { prompt: string; image?: string; mode: Mode; seed: number }) {
+export function buildWorkflow({ prompt, image, mode, seed, realFace }: { prompt: string; image?: string; mode: Mode; seed: number; realFace?: boolean }) {
   const fast = mode === 'fast';
   const ref = image ? { image1: ['scale', 0] } : {};
   const encode = (text: string) => ({ class_type: 'TextEncodeQwenImageEditPlus', inputs: { clip: ['clip', 0], vae: ['vae', 0], prompt: text, ...ref } });
@@ -52,7 +55,12 @@ export function buildWorkflow({ prompt, image, mode, seed }: { prompt: string; i
       inputs: { model: ['norm', 0], positive: ['pos', 0], negative: ['neg', 0], latent_image: ['latent', 0], seed, steps: STEPS[mode], cfg: fast ? 1 : 4, sampler_name: 'euler', scheduler: 'simple', denoise: 1 },
     },
     decode: { class_type: 'VAEDecode', inputs: { samples: ['sample', 0], vae: ['vae', 0] } },
+    // Puts the face from the photo onto the drawn one and makes the picture 1.5 times larger. See comfy/kirdar_face.py.
+    ...(image && realFace && {
+      faces: { class_type: 'LoadMediaPipeFaceLandmarker', inputs: { model_name: 'mediapipe_face_fp32.safetensors' } },
+      place: { class_type: 'KirdarFace', inputs: { face_model: ['faces', 0], photo: ['load', 0], picture: ['decode', 0], enlarge: 1.5, light: 0.9 } },
+    }),
     // PreviewImage writes to ComfyUI's temp folder only, so nothing piles up in its output folder.
-    save: { class_type: 'PreviewImage', inputs: { images: ['decode', 0] } },
+    save: { class_type: 'PreviewImage', inputs: { images: [image && realFace ? 'place' : 'decode', 0] } },
   };
 }
