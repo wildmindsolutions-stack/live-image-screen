@@ -19,7 +19,7 @@ The website runs on Vercel. The pictures are still made on this PC, so it must b
 | Where | Setting | What it is |
 | --- | --- | --- |
 | PC, `.env.local` | `BOOTH_KEY` | Long random key. The PC refuses internet requests without it. |
-| PC, `.env.local` | `TUNNEL_NAME` | Name of the Cloudflare tunnel that `Start.bat` opens. |
+| PC, `.env.local` | `TUNNEL_NAME` | Name of a permanent Cloudflare tunnel. Without it, `Start.bat` opens a temporary tunnel and updates `BOOTH_URL` on Vercel at every start, which takes about a minute. |
 | Vercel | `BOOTH_KEY` | The same key. |
 | Vercel | `BOOTH_URL` | The tunnel address, for example `https://booth.example.com`. |
 | Vercel | `ACCESS_CODE` | Code that visitors type first. Leave it out to let everyone in. |
