@@ -48,7 +48,8 @@ async function openTemporaryTunnel() {
     link.stderr.on('data', (d) => {
       if (log === null) return; // Keep reading, or cloudflared would stall on a full pipe.
       log += d;
-      const url = /https:\/\/[a-z0-9]+-[a-z0-9-]+\.trycloudflare\.com/.exec(log)?.[0];
+      // Some addresses have an extra part, such as my-words-here.z1.trycloudflare.com.
+      const url = /https:\/\/[a-z0-9]+-[a-z0-9-]+(?:\.[a-z0-9-]+)*\.trycloudflare\.com(?![\w.-])/.exec(log)?.[0];
       if (url && log.includes('Registered tunnel connection')) { log = null; clearTimeout(timer); done(url); }
     });
     link.on('exit', () => done(undefined));
