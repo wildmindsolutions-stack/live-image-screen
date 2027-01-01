@@ -25,3 +25,5 @@ The website runs on Vercel. The pictures are still made on this PC, so it must b
 | Vercel | `ACCESS_CODE` | Code that visitors type first. Leave it out to let everyone in. |
 
 Each visitor sees only their own pictures and can have 3 on the way at once. Never put `.env.local` on GitHub, and never set `BOOTH_URL` on the PC.
+
+**Start with Windows:** run `powershell -ExecutionPolicy Bypass -File scripts\autostart.ps1`. Add `-Remove` to undo it.
