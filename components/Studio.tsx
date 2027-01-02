@@ -12,7 +12,7 @@ import { useCreations } from './useCreations';
 
 const MODES: { id: Mode; name: string; note: string }[] = [
   { id: 'fast', name: 'Fast', note: 'About 30 seconds' },
-  { id: 'detailed', name: 'Detailed', note: 'About 40 seconds, finer details' },
+  { id: 'detailed', name: 'Detailed', note: 'About a minute, finer details' },
 ];
 /** What to become: a ready character, or the guest's own words. */
 type Wish = Character | { idea: string };
