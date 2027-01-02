@@ -1,6 +1,6 @@
 # Kirdar
 
-Take a photo, pick a character or type any idea, and get a picture of yourself as that character. Everything runs on this PC.
+Take a photo, tap a character, and get a picture of yourself as that character. Everything runs on this PC.
 
 - **Start:** double-click `Start.bat`, then use http://localhost:3200. Keep the window open. Close it to stop.
 - **Needs:** ComfyUI and these models in `D:\ComfyUI`. FLUX.2 Klein 4B (Apache 2.0) draws the picture: `flux-2-klein-4b`, `qwen_3_4b` and `flux2-vae` from `Comfy-Org/flux2-klein-4B` on Hugging Face. Two small add-ons for it go in `loras`: `f2k_4B_consist_20260314` from `lrzjason/Consistance_Edit_Lora` (Apache 2.0) for a real-photo look, and `bfs_head_v1_flux-klein_4b` from `Alissonerdx/BFS-Best-Face-Swap` (MIT) for the face. Qwen3.5 9B (Apache 2.0, small 4-bit version) checks typed ideas and pictures and turns each idea into a detailed description: `qwen3.5_9b_w4a8_gptq` from `Comfy-Org/Qwen3.5`. The engine keeps 3 GB of graphics memory free (`--vram-headroom`). Without that, switching between the models can get stuck.
