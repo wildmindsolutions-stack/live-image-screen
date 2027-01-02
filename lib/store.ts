@@ -6,7 +6,7 @@ import { findCharacter } from './characters';
 import { describe, explain, moodFor, ideaIsFine, pictureIsFine } from './check';
 import { engineIdle, EngineError, freeMemory, interrupt, runWorkflow } from './comfy';
 import type { Creation } from './types';
-import { buildIdeaPrompt, buildPrompt, buildWorkflow, type Mode, STEPS, wantsRealFace } from './workflow';
+import { buildIdeaPrompt, buildPrompt, buildWorkflow, faceWear, type Mode, STEPS, wantsRealFace } from './workflow';
 
 const DATA = path.join(process.cwd(), process.env.DATA_DIR ?? 'data', 'creations');
 const MAX_WAITING = 8;
@@ -99,7 +99,7 @@ export async function create(input: Input): Promise<Creation> {
 async function add(id: string, input: Input): Promise<Creation> {
   const ar = input.characterId === 'ar';
   // One line of plain text, without quotes or brackets that could confuse the AI.
-  const idea = ar || input.characterId === 'custom' ? input.idea?.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}\p{P}\p{Zs}]|["“”<>{}|\\]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) : undefined;
+  const idea = ar || input.characterId === 'custom' ? input.idea?.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}\p{P}\p{Zs}]|["“”<>{}|\\]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 300) : undefined;
   if (ar ? !input.photo : idea !== undefined ? idea.length < 3 : !findCharacter(input.characterId)) throw new InputError('Type an idea or pick a character first.');
   const disk = await statfs(DATA).catch(() => null);
   if (disk && disk.bavail * disk.bsize < MIN_FREE) throw new InputError('The booth’s computer has no space left for new pictures. Please tell the person who runs it.');
@@ -127,7 +127,7 @@ async function add(id: string, input: Input): Promise<Creation> {
   }
   const c: Creation = {
     id, owner: input.owner, session: input.session, characterId: input.characterId, idea, mode: input.mode, status: ar ? 'done' : 'queued',
-    createdAt: Date.now(), step: 0, steps: STEPS[input.mode], ...(ar ? { width: size.width, height: size.height } : { width: 3, height: 4 }), // The shape of a portrait, until the picture is done.
+    createdAt: Date.now(), step: 0, steps: STEPS[input.mode], ...(ar ? { width: size.width, height: size.height } : { width: 2, height: 3 }), // The shape of a full-body picture, until the picture is done.
   };
   if (ar) await copyFile(target, path.join(dir(id), 'result.jpg')); // Already finished on the guest's screen.
   await save(c);
@@ -191,11 +191,12 @@ async function attempt(c: Creation) {
   const preset = findCharacter(c.characterId);
   const mood = c.idea ? await moodFor(c.idea, { onStart }) : preset!.mood;
   const who = await describe(photo, { onStart });
-  const prompt = c.idea ? buildIdeaPrompt(c.idea, await explain(c.idea, { onStart }), who, mood) : buildPrompt(preset!, who);
+  const scene = c.idea && (await explain(c.idea, { onStart }));
+  const prompt = c.idea ? buildIdeaPrompt(c.idea, scene!, who, mood) : buildPrompt(preset!, who);
   if (!state.items.has(c.id)) return;
   const png = await runWorkflow({
     photo,
-    build: (image) => buildWorkflow({ prompt, image, mode: c.mode, seed: randomInt(2 ** 47), realFace: wantsRealFace(c.idea ?? preset!), mood }),
+    build: (image) => buildWorkflow({ prompt, image, mode: c.mode, seed: randomInt(2 ** 47), realFace: wantsRealFace(c.idea ?? preset!), mood, face: scene ? faceWear(scene) : preset?.face }),
     onStart,
     onProgress: (step, steps) => Object.assign(c, { step, steps }),
   });

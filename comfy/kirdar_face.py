@@ -110,19 +110,6 @@ def _place(photo, out, src, dst, ring, light):
     return out
 
 
-def _closer(out, lm, enlarge):
-    """Crops a picture that shows the face too small. It only uses up the extra size, so nothing gets blurred."""
-    h, w = out.shape[:2]
-    zoom = min(0.25 * h / np.ptp(lm[:, 1]), enlarge, 1.5)
-    if zoom < 1.05:
-        return out
-    cw, ch = round(w / zoom), round(h / zoom)
-    x, y = lm.mean(0)
-    x0 = int(np.clip(x - cw / 2, 0, w - cw))
-    y0 = int(np.clip(y - ch * 0.38, 0, h - ch))  # Leaves room for hats.
-    return out[y0 : y0 + ch, x0 : x0 + cw].copy()
-
-
 def _find(face_model, a):
     """The finder for near faces also takes hands and lamps for faces. Those have a presence below zero, real faces above 4."""
     tries = (face_model.detect_batch([a], num_faces=8, score_thresh=0.5, variant=v)[0] for v in ("short", "full"))
@@ -154,7 +141,7 @@ def _off(a, b):
 
 
 class KirdarSize:
-    """The size to draw. One guest always gets an upright 3:4 portrait, also from a wide photo. A group keeps the shape of its photo."""
+    """The size to draw. One guest always gets a tall 2:3 picture, also from a wide photo, so the whole body fits. A group keeps the shape of its photo."""
 
     @classmethod
     def INPUT_TYPES(cls):
@@ -167,7 +154,7 @@ class KirdarSize:
     def measure(self, face_model, photo, megapixels):
         ph = _image_to_uint8(photo[:1])[0]
         h, w = ph.shape[:2]
-        shape = w / h if len(_main(_find(face_model, ph))) > 1 else 0.75
+        shape = w / h if len(_main(_find(face_model, ph))) > 1 else 2 / 3
         height = (megapixels * 1024 * 1024 / shape) ** 0.5
         return (round(height * shape / 16) * 16, round(height / 16) * 16)
 
@@ -247,8 +234,6 @@ class KirdarFace:
             used_r.add(i)
             used_d.add(j)
             out = _place(ph, out, real[i]["landmarks_xy"].astype(float), drawn[j]["landmarks_xy"].astype(float) * enlarge, ring, light)
-        if len(drawn) == 1:
-            out = _closer(out, drawn[0]["landmarks_xy"] * enlarge, enlarge)
         return (torch.from_numpy(out.astype(np.float32) / 255)[None],)
 
 
@@ -314,6 +299,13 @@ class KirdarBlend:
         mask = _blur(mask, edge / 2.5)
         out = picture[:1, ..., :3].clone()
         old = out[0, y0 : y0 + side, x0 : x0 + side].cpu().numpy()
+        # The new head can be a little lighter or darker than the picture, which shows as a box in a plain sky.
+        # The edge of the cut-out is the same in both, so the difference there is taken off everywhere.
+        ring = np.ones((side, side, 1), np.float32)
+        ring[2 * edge : -2 * edge, 2 * edge : -2 * edge] = 0
+        wide = side * 0.14
+        shift = _blur((old - new) * ring, wide) / np.maximum(_blur(ring, wide), 1e-3)
+        new = np.clip(new + np.clip(shift, -0.15, 0.15), 0, 1)
         out[0, y0 : y0 + side, x0 : x0 + side] = torch.from_numpy(old * (1 - mask) + new * mask)
         return (out,)
 

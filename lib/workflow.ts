@@ -9,10 +9,16 @@ export const STEPS: Record<Mode, number> = { fast: 4, detailed: 8 };
  * because FLUX.2 draws whatever is named, also on people who have none.
  */
 const SAME = 'Their face, hair, skin tone, age, body and everything worn on the face stay exactly as in image 1. The clothes and the whole background are new.';
-const FRAME = 'A waist-up portrait from the front at eye level, looking into the camera, with the whole face clearly visible, modest clothes with a high neckline, and plain fabric and signs.';
+const FRAME = 'A full-length photograph from the front at chest height, taken from a few metres away. The whole person is in the picture, from above the head down to the shoes, standing on the ground, with a little space above the head and floor below the feet. They look into the camera and the whole face is clearly visible. The head is small compared with the long body and legs, as in real life. It is one body with exactly two arms and two legs, and each hand has five fingers. Modest clothes with a high neckline, and plain fabric and signs.';
+/** For a typed idea where the person does not stand. Words about shoes on the floor would draw a second pair of legs there. */
+const RIDING = 'A wide photograph from the front and a little from the side, taken from several metres away. The whole person and everything they ride or sit on fit in the picture, with space above the head and ground below. They turn the face to the camera and the whole face is clearly visible. Real proportions: one body with exactly two arms and two legs, and five fingers on each hand. Modest clothes with a high neckline, and plain fabric and signs.';
+const NOT_STANDING = /\b(rid(es?|ing)|sit(s|ting)?|seated|driv(es?|ing)|fly(ing)?|flies|swim(s|ming)?|ly(ing)|kneel(s|ing)?|crouch(es|ing)?|jump(s|ing)?|climb(s|ing)?|astride)\b/i;
+/** For a typed idea that asks for a closer picture. */
+const CLOSER = 'A photograph from the front at eye level, showing the person as close as the idea asks for, looking into the camera, with the whole face clearly visible, modest clothes with a high neckline, and plain fabric and signs.';
+const CLOSE_IDEA = /close.?up|head.?shot|half.?body|waist.?up|upper body|selfie|passport|only (the |my )?face/i;
 const lit = (light: string) =>
   `${light} falls on the face and neck exactly as it falls on the clothes and the background: the same direction, colour and strength, with soft natural shadows beside the nose and under the chin.`;
-const CAMERA = 'An unedited photograph taken on location with a 50mm lens at f/2.8: real skin texture, true colours, natural contrast, the background slightly out of focus.';
+const CAMERA = 'An unedited photograph taken on location with a full-frame camera and a 50mm lens at f/4: the person is sharp from head to shoes, with real skin texture, fine fabric and metal details, true colours and natural contrast, and the background is slightly out of focus.';
 
 /** What the face does for each mood. Small changes look real, big ones look like acting. */
 export const MOODS: Record<Mood, string> = {
@@ -23,33 +29,37 @@ export const MOODS: Record<Mood, string> = {
   confident: 'relaxed and confident, with a slight closed-mouth half smile',
   warm: 'a warm, genuine smile that reaches the eyes',
   joyful: 'a big, happy, natural smile with the upper teeth showing and both eyes open and bright',
+  playful: 'playful and amused: a cheeky, slightly lopsided grin with one eyebrow a little raised, and both eyes looking straight into the camera',
   wonder: 'happy wonder: a soft, delighted smile, bright open eyes looking into the camera and a smooth forehead',
 };
 const buildMoodPrompt = (mood: Mood) =>
   `Change only the facial expression of the person in Picture 1 to ${MOODS[mood]}. It is subtle, natural and real. This is the same person at the same age: keep the face shape, eyes, nose, lips, hair, skin and everything on the face exactly as they are, add no marks, ` +
   'and keep the head position, head size, camera, light, clothes and background identical to Picture 1. Photorealistic photo.';
 /** The words this add-on was trained with. Do not name spots, pores or earrings here: FLUX.2 would draw them. */
-const buildHeadPrompt = (mood: Mood) =>
+const buildHeadPrompt = (mood: Mood, face?: string) =>
   'head_swap: start with Picture 1 as the base image, keeping its lighting, environment, and background. remove the head from Picture 1 completely and replace it with the head from Picture 2, ' +
   'strictly preserving the face shape, jaw, eyebrows, eyes, nose, lips, hair and skin of Picture 2. copy only the head rotation from Picture 1. Keep the hat, crown, helmet or head covering of Picture 1, ' +
-  `the body, clothing, pose, framing, and background intact. The expression is ${MOODS[mood]}. Lit by the light of Picture 1, natural photo.`;
+  `the body, clothing, pose, framing, and background intact. ${face ? `The person wears ${face}. ` : ''}The expression is ${MOODS[mood]}. Lit by the light of Picture 1, natural photo.`;
 /** Words of the add-on that makes the picture look like a real photo. Its strength is 0.35, because 0.6 made costumes plainer. */
 const REALISTIC = ' transform the image to realistic photograph. add realistic details to the corrupted image. restore high frequence details from the corrupted image.';
 const ART = /paint|sketch|draw|cartoon|anime|comic|manga|pixel|watercolou?r|illustrat|clay|statue|\b3d\b|pixar|ghibli|poster/i;
 
 /** A real face gets its expression in a later step, so it is drawn relaxed. The drawn forehead stays in the picture, and an acted expression would leave its wrinkles there. */
-const drawnMood = (mood: Mood, realFace: boolean) => (realFace && mood !== 'joyful' ? 'relaxed and calm, with a smooth forehead and the mouth closed' : MOODS[mood]);
+const drawnMood = (mood: Mood, realFace: boolean) => (realFace && mood !== 'joyful' && mood !== 'playful' ? 'relaxed and calm, with a smooth forehead and the mouth closed' : MOODS[mood]);
 
 /** `who` is what the photo shows, such as "man with a short beard". Without it the model sometimes swaps men and women. */
 export const buildPrompt = (c: Character, who = 'person') =>
-  `The same ${who} from image 1 is now ${c.look}, ${c.scene}. Their expression is ${drawnMood(c.mood, wantsRealFace(c))}. ${SAME} ${FRAME} ${lit(c.light)} ${c.style ?? CAMERA}`;
+  `The same ${who} from image 1 is now ${c.look}, ${c.scene}. They are ${c.pose}.${c.face ? ` On the face they wear ${c.face}.` : ''} Their expression is ${drawnMood(c.mood, wantsRealFace(c))}. ${SAME} ${FRAME} ${lit(c.light)} ${c.style ?? CAMERA}`;
 
 /** Painted and drawn styles need a drawn face. All others get the guest's real face from the photo. */
 export const wantsRealFace = (of: Character | string) => (typeof of === 'string' ? !ART.test(of) : !of.style);
 
+/** What a description puts on the face, such as "dark sunglasses". The head is generated again later and must keep it. */
+export const faceWear = (scene: string) => scene.match(/wearing ([^.]{3,90}?) on (?:the|their) face/i)?.[1];
+
 /** For an idea the guest typed. `scene` is the same idea as a full English description, which ends with the light. */
 export const buildIdeaPrompt = (idea: string, scene: string, who = 'person', mood: Mood = 'confident') =>
-  `The same ${who} from image 1 is now ${scene}. The place is detailed and full of the things this idea needs, and the costume is family-friendly. Their expression is ${drawnMood(mood, wantsRealFace(idea))}. ${SAME} ${FRAME} ${lit('The light of this place')} ${ART.test(idea) ? 'Made in the art style the idea asks for.' : CAMERA}`;
+  `The same ${who} from image 1 is now ${scene}. The place is detailed and full of the things this idea needs, and the costume is family-friendly. Their expression is ${drawnMood(mood, wantsRealFace(idea))}. ${SAME} ${CLOSE_IDEA.test(idea) ? CLOSER : NOT_STANDING.test(scene.match(/They are [^.]*/)?.[0] ?? idea) ? RIDING : FRAME} ${lit('The light of this place')} ${ART.test(idea) ? `Made in the art style this idea asks for: ${idea}.` : CAMERA}`;
 
 const CLIP = { class_type: 'CLIPLoader', inputs: { clip_name: 'qwen_2.5_vl_7b_fp8_scaled.safetensors', type: 'qwen_image', device: 'default' } };
 /** Typed text must not be able to end its turn and speak for the model. */
@@ -66,8 +76,10 @@ export const buildQuestion = ({ system, question, image, length = 8 }: { system:
   ask: { class_type: 'PreviewAny', inputs: { source: ['write', 0] } },
 });
 
-/** Megapixels of the drawn picture. The face step makes it 1.5 times larger on each side. */
-const SIZE: Record<Mode, number> = { fast: 1, detailed: 1.7 };
+/** Megapixels of the drawn picture. A whole body needs more of them than a portrait, or hands and faces get rough. */
+const SIZE: Record<Mode, number> = { fast: 1.5, detailed: 2.2 };
+/** How much larger the face step makes each side, so that the new head keeps its details. */
+const ENLARGE: Record<Mode, number> = { fast: 1.5, detailed: 1.3 };
 /** Side of the generated head in pixels. */
 const HEAD = 1024;
 
@@ -80,7 +92,7 @@ const PLACED = process.env.FACE_STEP === 'placed';
  * the whole head again from a close-up of the photo, so the face is the guest's and has the light of the scene.
  * The older way (`placed`) keeps the real face and lets Qwen-Image-Edit change its expression on a close-up.
  */
-export function buildWorkflow({ prompt, image, mode, seed, realFace, mood, placed = PLACED }: { prompt: string; image?: string; mode: Mode; seed: number; realFace?: boolean; mood?: Mood; placed?: boolean }) {
+export function buildWorkflow({ prompt, image, mode, seed, realFace, mood, face, placed = PLACED }: { prompt: string; image?: string; mode: Mode; seed: number; realFace?: boolean; mood?: Mood; face?: string; placed?: boolean }) {
   const askMood = (text: string) => ({ class_type: 'TextEncodeQwenImageEditPlus', inputs: { clip: ['moodClip', 0], vae: ['moodVae', 0], prompt: text, image1: ['close', 0] } });
   const lora = (model: string, lora_name: string, strength_model: number) => ({ class_type: 'LoraLoaderModelOnly', inputs: { model: [model, 0], lora_name, strength_model } });
   const see = (conditioning: string, latent: string) => ({ class_type: 'ReferenceLatent', inputs: { conditioning: [conditioning, 0], latent: [latent, 0] } });
@@ -88,7 +100,7 @@ export function buildWorkflow({ prompt, image, mode, seed, realFace, mood, place
   const newHead = real && mood && !placed;
   const oldWay = real && mood && placed;
   const width = image ? ['size', 0] : 896;
-  const height = image ? ['size', 1] : 1152;
+  const height = image ? ['size', 1] : 1152; // Only for the AI-made people of the previews.
   return {
     unet: { class_type: 'UNETLoader', inputs: { unet_name: 'flux-2-klein-4b.safetensors', weight_dtype: 'default' } },
     clip: { class_type: 'CLIPLoader', inputs: { clip_name: 'qwen_3_4b.safetensors', type: 'flux2', device: 'default' } },
@@ -113,7 +125,7 @@ export function buildWorkflow({ prompt, image, mode, seed, realFace, mood, place
     decode: { class_type: 'VAEDecode', inputs: { samples: ['sample', 0], vae: ['vae', 0] } },
     // Puts the face from the photo onto the drawn one and makes the picture 1.5 times larger. See comfy/kirdar_face.py.
     ...(real && {
-      place: { class_type: 'KirdarFace', inputs: { face_model: ['faces', 0], photo: ['load', 0], picture: ['decode', 0], enlarge: 1.5, light: 0.9, ...(oldWay && { close: ['moodDecode', 0] }) } },
+      place: { class_type: 'KirdarFace', inputs: { face_model: ['faces', 0], photo: ['load', 0], picture: ['decode', 0], enlarge: ENLARGE[mode], light: 0.9, ...(oldWay && { close: ['moodDecode', 0] }) } },
     }),
     // Generates the head again on a large cut-out. KirdarBlend skips this for a group.
     ...(newHead && {
@@ -123,7 +135,7 @@ export function buildWorkflow({ prompt, image, mode, seed, realFace, mood, place
       closeLatent: { class_type: 'VAEEncode', inputs: { pixels: ['close', 0], vae: ['vae', 0] } },
       head: { class_type: 'KirdarHead', inputs: { face_model: ['faces', 0], photo: ['load', 0], picture: ['place', 0], size: HEAD } },
       headLatent: { class_type: 'VAEEncode', inputs: { pixels: ['head', 0], vae: ['vae', 0] } },
-      headPos: { class_type: 'CLIPTextEncode', inputs: { clip: ['clip', 0], text: buildHeadPrompt(mood) } },
+      headPos: { class_type: 'CLIPTextEncode', inputs: { clip: ['clip', 0], text: buildHeadPrompt(mood, face) } },
       headNeg: { class_type: 'ConditioningZeroOut', inputs: { conditioning: ['headPos', 0] } },
       headPos1: see('headPos', 'headLatent'),
       headNeg1: see('headNeg', 'headLatent'),
