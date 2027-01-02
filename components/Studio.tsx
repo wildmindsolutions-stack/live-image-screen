@@ -1,7 +1,7 @@
 'use client';
-import { ArrowUp, Camera, Check, ChevronDown, CircleAlert, Menu, Moon, Plus, Shuffle, Sparkles, Sun, Trash2, X } from 'lucide-react';
+import { Camera, Check, ChevronDown, CircleAlert, Menu, Moon, Plus, Shuffle, Sparkles, Sun, Trash2 } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
-import { type Character, characters, findCharacter, findIdeas } from '@/lib/characters';
+import { type Character, characters, findCharacter } from '@/lib/characters';
 import type { Creation } from '@/lib/types';
 import type { Mode } from '@/lib/workflow';
 import ArDialog from './ArDialog';
@@ -14,7 +14,7 @@ const MODES: { id: Mode; name: string; note: string }[] = [
   { id: 'fast', name: 'Fast', note: 'About 25 seconds' },
   { id: 'detailed', name: 'Detailed', note: 'About 40 seconds, finer details' },
 ];
-/** What to become: a ready character, or the guest's own words. */
+/** What to become: a ready character, or the words of an older picture that is made again. */
 type Wish = Character | { idea: string };
 
 /** `cloud` is true on the public website, where the pictures are made by a PC somewhere else. */
@@ -23,7 +23,6 @@ export default function Studio({ cloud }: { cloud: boolean }) {
   const [session, setSession] = useState<string | null>(null);
   const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
   const [picked, setPicked] = useState<Character | null>(null);
-  const [text, setText] = useState('');
   const [ar, setAr] = useState(false);
   const [mode, setMode] = useState<Mode>('fast');
   const [dialog, setDialog] = useState<{ file?: File } | null>(null);
@@ -61,11 +60,6 @@ export default function Studio({ cloud }: { cloud: boolean }) {
   }, [items]);
   const thread = session ? items.filter((c) => c.session === session) : [];
   const inThread = thread.length > 0;
-  const wish: Wish | null = picked ?? (text.trim().length >= 3 ? { idea: text.trim() } : null);
-  const searching = !picked && text.trim().length > 1;
-  const found = useMemo(() => (searching ? findIdeas(text) : []), [searching, text]);
-  const ideas = found.length ? found : characters;
-  const clear = () => { setPicked(null); setText(''); };
   const last = thread.at(-1);
   const photoUrl = inThread ? photoOf(thread[0]) : photo?.url;
 
@@ -74,7 +68,7 @@ export default function Studio({ cloud }: { cloud: boolean }) {
   useEffect(() => { if (lastKey) end.current?.scrollIntoView({ behavior: 'smooth', block: 'end' }); }, [lastKey]);
 
   const closeRailOnPhone = () => { if (matchMedia('(max-width: 860px)').matches) setRail(false); };
-  const startNew = () => { setSession(null); setPhoto(null); clear(); closeRailOnPhone(); };
+  const startNew = () => { setSession(null); setPhoto(null); setPicked(null); closeRailOnPhone(); };
 
   /** The photo may still be on its way to the AI computer, and then it is sent again with the new wish. */
   const photoFrom = (c: Creation) => outgoing.find((o) => o.c.id === c.id)?.photo ?? { sourceId: c.id };
@@ -82,25 +76,31 @@ export default function Studio({ cloud }: { cloud: boolean }) {
     send({ session: id, mode: quality, ...('idea' in wanted ? { characterId: 'custom', idea: wanted.idea } : { characterId: wanted.id }) }, from);
     setSession(id);
     setPhoto(null);
-    clear();
+    setPicked(null);
   };
 
-  const go = () => {
-    if (!wish) return;
-    if (inThread) make(wish, photoFrom(thread[0]), mode, thread[0].session);
-    else if (photo) make(wish, photo.blob);
-    else setDialog({});
-  };
+  /** One tap starts the picture. Without a photo the camera opens first, and the picture starts after it. */
+  const tapped = useRef(0);
   const pick = (c: Character) => {
-    setPicked(c);
-    setText(c.as);
-    if (!inThread && !photo) setDialog({});
+    if (Date.now() - tapped.current < 800) return; // A double tap is one wish.
+    tapped.current = Date.now();
+    if (inThread) make(c, photoFrom(thread[0]), mode, thread[0].session);
+    else if (photo) make(c, photo.blob);
+    else {
+      setPicked(c);
+      setDialog({});
+    }
   };
-  const surprise = () => pick(characters.filter((c) => c !== picked)[Math.floor(Math.random() * (characters.length - 1))]);
+  const surprise = () => {
+    const fresh = characters.filter((c) => !thread.some((t) => t.characterId === c.id));
+    const from = fresh.length ? fresh : characters;
+    pick(from[Math.floor(Math.random() * from.length)]);
+  };
 
   const usePhoto = (blob: Blob) => {
     setDialog(null);
-    if (wish) make(wish, blob); // A new photo starts a new set.
+    tapped.current = Date.now();
+    if (picked) make(picked, blob); // A new photo starts a new set.
     else {
       setSession(null);
       setPhoto({ blob, url: URL.createObjectURL(blob) });
@@ -117,7 +117,7 @@ export default function Studio({ cloud }: { cloud: boolean }) {
     }
     setSession(id);
     setPhoto(null);
-    clear();
+    setPicked(null);
     setAr(false);
   };
 
@@ -140,7 +140,7 @@ export default function Studio({ cloud }: { cloud: boolean }) {
           {(sessions.length > 0 || !loaded) && <h2>{loaded ? 'Recent' : 'Loading your pictures…'}</h2>}
           {sessions.map((s) => (
             <RecentRow key={s[0].session} items={s} photoOf={photoOf} current={s[0].session === session}
-              onOpen={() => { setSession(s[0].session); setPhoto(null); clear(); closeRailOnPhone(); }}
+              onOpen={() => { setSession(s[0].session); setPhoto(null); setPicked(null); closeRailOnPhone(); }}
               onDelete={() => removeSession(s[0].session)} />
           ))}
         </div>
@@ -170,14 +170,17 @@ export default function Studio({ cloud }: { cloud: boolean }) {
           </div>
         ) : (
           <div className="home">
-            <h1><span>Hello there</span>Who do you want to be today?</h1>
-            {searching && <p className="ideas" role="status">{found.length ? <>Ideas for “{text.trim()}”. Pick one, or make your own.</> : <>“{text.trim()}” is all yours. Press the arrow to make it.</>}</p>}
+            <h1><span>Hello there</span>{photo ? 'Who do you want to be today?' : 'First, let’s take your photo'}</h1>
+            {photo ? <p className="lead">Tap one, and your picture starts.</p> : (
+              <button className="start" onClick={() => setDialog({})}>
+                <i><Camera /></i><span><b>Take your photo</b><small>Then tap who you want to be</small></span>
+              </button>
+            )}
             <div className="grid">
-              {ideas.map((c) => (
-                <button key={c.id} className="card" aria-pressed={picked?.id === c.id} onClick={() => pick(c)}>
+              {characters.map((c) => (
+                <button key={c.id} className="card" onClick={() => pick(c)}>
                   <img src={`/characters/${c.id}.webp`} alt="" />
                   <span className="card-text"><b>{c.name}</b><small>{c.tagline}</small></span>
-                  {picked?.id === c.id && <span className="tick"><Check /></span>}
                 </button>
               ))}
             </div>
@@ -188,30 +191,24 @@ export default function Studio({ cloud }: { cloud: boolean }) {
           {engine === false && <p className="notice" role="status"><CircleAlert />{cloud ? 'The AI computer is offline right now. Try again later.' : 'The AI engine is off, so pictures can’t be made. Close the app and open Start.bat again.'}</p>}
           {inThread && (
             <div className="strip" role="group" aria-label="Choose another character">
-              {ideas.map((c) => (
-                <button key={c.id} aria-pressed={picked?.id === c.id} onClick={() => pick(c)}><img src={`/characters/${c.id}.webp`} alt="" />{c.name}</button>
+              {characters.map((c) => (
+                <button key={c.id} onClick={() => pick(c)}><img src={`/characters/${c.id}.webp`} alt="" />{c.name}</button>
               ))}
             </div>
           )}
-          <div className="composer">
-            <button className="photo-slot" onClick={() => setDialog({})} aria-label={photoUrl ? 'Change photo' : 'Add your photo'} title={photoUrl ? 'Change photo' : 'Add your photo'}>
-              {photoUrl ? <img src={photoUrl} alt="Your photo" /> : <Camera />}
-            </button>
-            <form className="wish" onSubmit={(e) => { e.preventDefault(); go(); }}>
-              <input value={text} onChange={(e) => { setText(e.target.value); setPicked(null); }} maxLength={140} enterKeyHint="go" autoComplete="off"
-                aria-label="Who do you want to be?" placeholder={inThread ? 'Type another idea' : photo ? 'Now type who you want to be' : 'Type who you want to be'} />
-              {text && <button type="button" className="icon" onClick={clear} aria-label="Clear"><X /></button>}
-            </form>
-            <button className="icon" onClick={surprise} aria-label="Surprise me" title="Surprise me"><Shuffle /></button>
-            <ModeMenu mode={mode} onChange={setMode} />
-            <button className="send" disabled={!wish} onClick={() => go()} aria-label="Make my picture" title="Make my picture"><ArrowUp /></button>
-          </div>
+          {photoUrl && (
+            <div className="composer">
+              <button className="photo-slot" onClick={() => setDialog({})}><img src={photoUrl} alt="Your photo" /><span>{inThread ? 'New photo' : 'Change photo'}</span></button>
+              <button className="pill" onClick={surprise}><Shuffle />Surprise me</button>
+              <ModeMenu mode={mode} onChange={setMode} />
+            </div>
+          )}
           <p className="small-print">{cloud ? 'Photos are sent to our AI computer' : 'Photos are stored on this PC'} and kept until you delete them. Faces may not match exactly.</p>
         </div>
       </main>
 
       {dropping && <div className="drop">Drop your photo here</div>}
-      {dialog && <PhotoDialog file={dialog.file} action={wish ? 'Make my picture' : 'Use this photo'} onUse={usePhoto} onClose={() => setDialog(null)} />}
+      {dialog && <PhotoDialog file={dialog.file} action={picked ? `Make me ${picked.as}` : 'Use this photo'} onUse={usePhoto} onClose={() => { setDialog(null); setPicked(null); }} />}
       {ar && <ArDialog onUse={keepArPhoto} onClose={() => setAr(false)} />}
     </div>
   );
