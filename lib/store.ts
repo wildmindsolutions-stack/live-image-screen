@@ -1,5 +1,5 @@
 import { randomInt, randomUUID } from 'node:crypto';
-import { copyFile, mkdir, readdir, readFile, rename, rm, writeFile } from 'node:fs/promises';
+import { access, copyFile, mkdir, readdir, readFile, rename, rm, statfs, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import sharp from 'sharp';
 import { findCharacter } from './characters';
@@ -9,10 +9,10 @@ import type { Creation } from './types';
 import { buildIdeaPrompt, buildPrompt, buildWorkflow, type Mode, STEPS, wantsRealFace } from './workflow';
 
 const DATA = path.join(process.cwd(), process.env.DATA_DIR ?? 'data', 'creations');
-export const KEEP_MS = 24 * 60 * 60 * 1000;
 const MAX_WAITING = 8;
 const MAX_EACH = 3;
-const MAX_KEPT = 1500;
+/** Pictures stay until someone deletes them, so new ones stop before the disk is full. */
+const MIN_FREE = 5 * 1024 ** 3;
 const MAX_TRIES = 2;
 const UUID = /^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$/;
 export const isId = (v: unknown): v is string => typeof v === 'string' && UUID.test(v);
@@ -42,12 +42,12 @@ async function load() {
         else Object.assign(c, { status: 'error', error: 'The app stopped while making this picture.' });
       }
       state.items.set(id, c);
-    } catch {
-      await rm(dir(id), { recursive: true, force: true });
+    } catch (e) {
+      // Without this file the photo never fully arrived. In any other case the picture is left alone.
+      if (await access(path.join(dir(id), 'meta.json')).then(() => false, (x) => x.code === 'ENOENT')) await rm(dir(id), { recursive: true, force: true });
+      else console.error(`Picture ${id} could not be read:`, e);
     }
   }
-  setInterval(() => void sweep(), 10 * 60_000).unref();
-  await sweep();
   // The queue goes on where it was when the app or the PC stopped.
   state.queue.push(...unfinished.filter((c) => state.items.has(c.id)).sort((a, b) => a.createdAt - b.createdAt).map((c) => c.id));
   if (state.queue.length) console.log(`Going on with ${state.queue.length} waiting picture(s).`);
@@ -56,19 +56,13 @@ async function load() {
 const ready = () => (state.loaded ??= load());
 export const resume = ready;
 
-async function sweep() {
-  const old = Date.now() - KEEP_MS;
-  await Promise.all([...state.items.values()].filter((c) => c.createdAt < old).map((c) => drop(c)));
-}
-
 const owns = (c: Creation | undefined, owner: string): c is Creation => c !== undefined && (c.owner ?? 'local') === owner;
 const view = ({ owner: _, share: __, ...c }: Creation): Creation => (c.status === 'queued' ? { ...c, ahead: state.queue.indexOf(c.id) + (state.busy ? 1 : 0) } : c);
 
-/** Every visitor sees only their own pictures. */
-export async function list(owner: string) {
+/** Every visitor sees only their own pictures. With `from`, only the ones made since that time. */
+export async function list(owner: string, from = 0) {
   await ready();
-  await sweep();
-  return [...state.items.values()].filter((c) => owns(c, owner)).sort((a, b) => a.createdAt - b.createdAt).map(view);
+  return [...state.items.values()].filter((c) => owns(c, owner) && c.createdAt >= from).sort((a, b) => a.createdAt - b.createdAt).map(view);
 }
 
 export async function file(id: string, name: 'photo' | 'result', owner: string, small = false) {
@@ -107,7 +101,8 @@ async function add(id: string, input: Input): Promise<Creation> {
   // One line of plain text, without quotes or brackets that could confuse the AI.
   const idea = ar || input.characterId === 'custom' ? input.idea?.normalize('NFC').replace(/[^\p{L}\p{M}\p{N}\p{P}\p{Zs}]|["“”<>{}|\\]/gu, ' ').replace(/\s+/g, ' ').trim().slice(0, 140) : undefined;
   if (ar ? !input.photo : idea !== undefined ? idea.length < 3 : !findCharacter(input.characterId)) throw new InputError('Type an idea or pick a character first.');
-  if (state.items.size >= MAX_KEPT) throw new InputError('The booth is full right now. Try again later.');
+  const disk = await statfs(DATA).catch(() => null);
+  if (disk && disk.bavail * disk.bsize < MIN_FREE) throw new InputError('The booth’s computer has no space left for new pictures. Please tell the person who runs it.');
   if (!ar && state.queue.length >= MAX_WAITING) throw new InputError('The queue is full. Wait for a picture to finish.');
   const waiting = [...state.items.values()].filter((c) => owns(c, input.owner) && (c.status === 'queued' || c.status === 'running')).length;
   if (!ar && waiting >= MAX_EACH) throw new InputError(`You already have ${MAX_EACH} pictures on the way. Wait for one to finish.`);
@@ -261,6 +256,6 @@ async function makeLink(c: Creation) {
 
 export async function shared(token: string) {
   await ready();
-  const c = [...state.items.values()].find((x) => x.share === token && x.createdAt > Date.now() - KEEP_MS);
+  const c = [...state.items.values()].find((x) => x.share === token);
   return c && { c, data: await readFile(path.join(dir(c.id), 'result.jpg')) };
 }

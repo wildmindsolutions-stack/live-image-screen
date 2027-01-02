@@ -17,7 +17,7 @@ Take a photo, pick a character or type any idea, and get a picture of yourself a
 - **Typed ideas:** the AI checks each typed idea and its picture, and refuses anything that does not suit a family booth. The rules are in `lib/check.ts`.
 - **Live AR:** the scenes are in `components/arScenes.ts` and their pictures in `public/ar/`, made with `node scripts/make-ar.ts <name>`. The camera effect runs in the visitor's browser, which downloads the cut-out model from Google and jsDelivr.
 - **Sending:** WhatsApp and email open the visitor's own app with a link to the picture. Anyone with the link can see it until the picture is deleted.
-- **Photos:** a visitor's own browser may keep a picture for up to an hour so that it loads fast. Otherwise they are kept in `data/` and deleted after 24 hours, or at once with the bin button. Expired photos are removed while the app is running or the next time it starts.
+- **Photos:** a visitor's own browser may keep a picture for up to an hour so that it loads fast. Otherwise they are kept only in `data/creations/` on this PC, until someone deletes them with the bin button. There is no other copy, so back this folder up if the pictures matter. New pictures stop when less than 5 GB is free on the disk.
 
 ## Use it from any device
 

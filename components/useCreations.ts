@@ -57,16 +57,20 @@ export function useCreations(cloud: boolean) {
   const asked = useRef(0);
   const shown = useRef(0);
   const gone = useRef(new Set<string>());
+  const now = useRef<Creation[]>([]);
+  useEffect(() => { now.current = stored; }, [stored]);
   const [photos] = useState(() => new Map<string, string>()); // Photos taken on this page, so they need no download.
 
   /** An answer that was asked for before the latest change is old news, and must not undo that change. */
-  const refresh = useCallback(async () => {
+  const refresh = useCallback(async (latest = false) => {
     const n = ++asked.current;
-    const res = await fetch('/api/creations', { signal: AbortSignal.timeout(15_000) }).catch(() => null);
+    // While a picture is being made, only that one and newer ones are asked for, as the history can be long.
+    const from = latest ? now.current.find(active)?.createdAt ?? 0 : 0;
+    const res = await fetch(`/api/creations${from ? `?from=${from}` : ''}`, { signal: AbortSignal.timeout(15_000) }).catch(() => null);
     const all: Creation[] | null = res?.ok ? await res.json().catch(() => null) : null;
     if (!all || n < shown.current) return;
     shown.current = n;
-    setStored(all.filter((c) => !gone.current.has(c.id)));
+    setStored((old) => [...(from ? old.filter((c) => c.createdAt < from) : []), ...all.filter((c) => !gone.current.has(c.id))]);
     setLoaded(true);
   }, []);
   const change = useCallback((to: (all: Creation[]) => Creation[]) => { shown.current = ++asked.current; setStored(to); }, []);
@@ -76,7 +80,7 @@ export function useCreations(cloud: boolean) {
   useEffect(() => {
     let t: ReturnType<typeof setTimeout>;
     let over = false;
-    const next = async () => { await refresh(); if (!over && pace) t = setTimeout(next, pace); };
+    const next = async () => { await refresh(loaded); if (!over && pace) t = setTimeout(next, pace); };
     if (pace) t = setTimeout(next, loaded ? pace : 0);
     return () => { over = true; clearTimeout(t); };
   }, [pace, loaded, refresh]);

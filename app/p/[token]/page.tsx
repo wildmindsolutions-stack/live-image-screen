@@ -13,7 +13,7 @@ export async function generateMetadata({ params }: Props): Promise<Metadata> {
     title: 'Your photo booth picture',
     robots: { index: false, follow: false },
     metadataBase: new URL(`${/^(localhost|127\.)/.test(host) ? 'http' : 'https'}://${host}`),
-    openGraph: { title: 'Your photo booth picture', description: 'Open it to save the picture. The link works for 24 hours.', images: [`/api/shared/${encodeURIComponent(token)}`] },
+    openGraph: { title: 'Your photo booth picture', description: 'Open it to save the picture.', images: [`/api/shared/${encodeURIComponent(token)}`] },
   };
 }
 

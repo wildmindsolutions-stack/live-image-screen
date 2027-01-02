@@ -10,7 +10,7 @@ export const onCloud = Boolean(PC);
 const cookie = (req: Request, name: string) =>
   req.headers.get('cookie')?.split(/;\s*/).find((c) => c.startsWith(`${name}=`))?.slice(name.length + 1);
 const setCookie = (req: Request, name: string, value: string) =>
-  `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${30 * 24 * 3600}${new URL(req.url).protocol === 'https:' ? '; Secure' : ''}`;
+  `${name}=${value}; Path=/; HttpOnly; SameSite=Lax; Max-Age=${400 * 24 * 3600}${new URL(req.url).protocol === 'https:' ? '; Secure' : ''}`;
 const fail = (error: string, status: number) => Response.json({ error }, { status });
 const sameSite = (req: Request) => {
   const origin = req.headers.get('origin');

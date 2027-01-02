@@ -9,7 +9,7 @@ export function proxy(req: NextRequest) {
   if (!process.env.BOOTH_URL) return res;
   const known = req.cookies.get('visitor')?.value;
   const visitor = known && /^[0-9a-f-]{36}$/.test(known) ? known : crypto.randomUUID();
-  res.cookies.set('visitor', visitor, { path: '/', httpOnly: true, sameSite: 'lax', maxAge: 30 * 24 * 3600, secure: req.nextUrl.protocol === 'https:' });
+  res.cookies.set('visitor', visitor, { path: '/', httpOnly: true, sameSite: 'lax', maxAge: 400 * 24 * 3600, secure: req.nextUrl.protocol === 'https:' });
   return res;
 }
 

@@ -16,14 +16,14 @@ export default function Shared({ token }: { token: string }) {
       {gone ? (
         <>
           <h1>This picture can’t be opened</h1>
-          <p>Pictures are deleted after 24 hours. If yours is newer, the AI computer may be offline, so try again later.</p>
+          <p>It may have been deleted, or the AI computer may be offline, so try again later.</p>
           <a className="pill primary" href="/">Make a new picture</a>
         </>
       ) : (
         <>
           <img ref={img} src={src} alt="Your photo booth picture" onError={() => setGone(true)} />
           <a className="pill primary" href={`${src}?download=1`}><Download />Save picture</a>
-          <p className="small-print">It is deleted 24 hours after it was made, so save it now.</p>
+          <p className="small-print">Save it to keep your own copy.</p>
           <a className="pill" href="/">Make your own</a>
         </>
       )}

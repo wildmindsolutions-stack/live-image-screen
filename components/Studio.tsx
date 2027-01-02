@@ -206,7 +206,7 @@ export default function Studio({ cloud }: { cloud: boolean }) {
             <ModeMenu mode={mode} onChange={setMode} />
             <button className="send" disabled={!wish} onClick={() => go()} aria-label="Make my picture" title="Make my picture"><ArrowUp /></button>
           </div>
-          <p className="small-print">{cloud ? 'Photos are sent to our AI computer' : 'Made by AI on this PC'} and deleted after 24 hours. Faces may not match exactly.</p>
+          <p className="small-print">{cloud ? 'Photos are sent to our AI computer' : 'Photos are stored on this PC'} and kept until you delete them. Faces may not match exactly.</p>
         </div>
       </main>
 
@@ -229,7 +229,7 @@ function RecentRow({ items, photoOf, current, onOpen, onDelete }: { items: Creat
   return (
     <div className="recent-row" data-current={current}>
       <button className="recent-open" onClick={onOpen} aria-current={current || undefined} title={names}>
-        <img src={done ? `/api/creations/${done.id}/result?small=1` : photoOf(items[0])} alt="" /><span>{names}</span>
+        <img src={done ? `/api/creations/${done.id}/result?small=1` : photoOf(items[0])} alt="" loading="lazy" /><span>{names}</span>
       </button>
       {sure
         ? <button className="sure" onClick={onDelete} autoFocus>Delete</button>

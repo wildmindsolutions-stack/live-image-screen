@@ -10,7 +10,7 @@ export async function GET(req: Request) {
   const sent = await forward(req);
   if (sent) return sent;
   const who = caller(req);
-  return who.no ?? Response.json(await list(who.owner));
+  return who.no ?? Response.json(await list(who.owner, Number(new URL(req.url).searchParams.get('from')) || 0));
 }
 
 export async function POST(req: Request) {

@@ -171,7 +171,7 @@ export default function ArDialog({ onUse, onClose }: { onUse: (photo: Blob, scen
         <>
           <label className="consent">
             <input type="checkbox" checked={agreed} onChange={(e) => setAgreed(e.target.checked)} />
-            <span>Everyone in the photo said yes. It is stored on the booth’s computer and deleted after 24 hours.</span>
+            <span>Everyone in the photo said yes. It is stored on the booth’s computer until you delete it.</span>
           </label>
           {problem && <p className="ar-problem" role="alert">{problem}</p>}
           <footer>

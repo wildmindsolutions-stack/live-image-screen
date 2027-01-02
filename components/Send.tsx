@@ -49,7 +49,7 @@ export default function Send({ c, way, cloud, onClose }: { c: Creation; way: Way
     return () => { gone = true; };
   }, [c.id, cloud, way]);
 
-  const message = `Here is your picture from the photo booth: ${link}\nThe link works for 24 hours.`;
+  const message = `Here is your picture from the photo booth: ${link}`;
   const number = fullNumber(to);
   const email = /^[^\s@,;?&]+@[^\s@,;?&]+\.[^\s@,;?&]+$/.test(to.trim()) ? to.trim() : null;
   const href = way === 'whatsapp'
@@ -74,7 +74,7 @@ export default function Send({ c, way, cloud, onClose }: { c: Creation; way: Way
       )}
       {!problem && !link && <p className="hint" role="status">Getting the link ready…</p>}
       {file && <button className="pill" onClick={() => void navigator.share({ files: [file] }).catch(() => {})}><Share2 />Share the picture itself</button>}
-      {!problem && <p className="small-print">Anyone with the link can see this picture until it is deleted, 24 hours after it was made.</p>}
+      {!problem && <p className="small-print">Anyone with the link can see this picture until you delete it.</p>}
     </dialog>
   );
 }
