@@ -3,9 +3,9 @@ import { access, copyFile, mkdir, readdir, readFile, rename, rm, statfs, writeFi
 import path from 'node:path';
 import sharp from 'sharp';
 import { findCharacter } from './characters';
-import { describe, explain, moodFor, ideaIsFine, pictureIsFine } from './check';
+import { bodyIn, buildIn, describe, explain, moodFor, ideaIsFine, pictureIsFine } from './check';
 import { engineIdle, EngineError, freeMemory, interrupt, runWorkflow } from './comfy';
-import type { Creation } from './types';
+import type { Body, Creation } from './types';
 import { buildIdeaPrompt, buildPrompt, buildWorkflow, faceWear, type Mode, STEPS, wantsRealFace } from './workflow';
 
 const DATA = path.join(process.cwd(), process.env.DATA_DIR ?? 'data', 'creations');
@@ -75,7 +75,7 @@ export async function file(id: string, name: 'photo' | 'result', owner: string, 
 
 export class InputError extends Error {}
 
-type Input = { id?: string; owner: string; photo?: Buffer; sourceId?: string; session: string; characterId: string; idea?: string; mode: Mode };
+type Input = { id?: string; owner: string; photo?: Buffer; sourceId?: string; session: string; characterId: string; idea?: string; body?: Body; mode: Mode };
 
 /** The page picks the id, so when it sends the same picture twice over a weak connection, only one is made. */
 export async function create(input: Input): Promise<Creation> {
@@ -108,12 +108,14 @@ async function add(id: string, input: Input): Promise<Creation> {
   if (!ar && waiting >= MAX_EACH) throw new InputError(`You already have ${MAX_EACH} pictures on the way. Wait for one to finish.`);
   const target = path.join(dir(id), 'photo.jpg');
   let size: { width: number; height: number };
+  let body = input.body;
   if (input.sourceId) {
     const src = state.items.get(input.sourceId);
     if (!owns(src, input.owner)) throw new InputError('That photo was already deleted. Take a new one.');
     await mkdir(dir(id), { recursive: true });
     await copyFile(path.join(dir(src.id), 'photo.jpg'), target);
     size = src;
+    body = src.body;
   } else {
     // Re-encoding checks that it really is a picture, fixes rotation and drops location data.
     const out = await sharp(input.photo, { limitInputPixels: 60_000_000 })
@@ -126,7 +128,7 @@ async function add(id: string, input: Input): Promise<Creation> {
     size = out.info;
   }
   const c: Creation = {
-    id, owner: input.owner, session: input.session, characterId: input.characterId, idea, mode: input.mode, status: ar ? 'done' : 'queued',
+    id, owner: input.owner, session: input.session, characterId: input.characterId, idea, body, mode: input.mode, status: ar ? 'done' : 'queued',
     createdAt: Date.now(), step: 0, steps: STEPS[input.mode], ...(ar ? { width: size.width, height: size.height } : { width: 2, height: 3 }), // The shape of a full-body picture, until the picture is done.
   };
   if (ar) await copyFile(target, path.join(dir(id), 'result.jpg')); // Already finished on the guest's screen.
@@ -191,12 +193,14 @@ async function attempt(c: Creation) {
   const preset = findCharacter(c.characterId);
   const mood = c.idea ? await moodFor(c.idea, { onStart }) : preset!.mood;
   const who = await describe(photo, { onStart });
+  const body = (c.body ??= await bodyIn(photo, { onStart }));
+  const guest = { who, body, build: body === 'full' ? await buildIn(photo, { onStart }) : undefined };
   const scene = c.idea && (await explain(c.idea, { onStart }));
-  const prompt = c.idea ? buildIdeaPrompt(c.idea, scene!, who, mood) : buildPrompt(preset!, who);
+  const prompt = c.idea ? buildIdeaPrompt(c.idea, scene!, guest, mood) : buildPrompt(preset!, guest);
   if (!state.items.has(c.id)) return;
   const png = await runWorkflow({
     photo,
-    build: (image) => buildWorkflow({ prompt, image, mode: c.mode, seed: randomInt(2 ** 47), realFace: wantsRealFace(c.idea ?? preset!), mood, face: scene ? faceWear(scene) : preset?.face }),
+    build: (image) => buildWorkflow({ prompt, image, mode: c.mode, seed: randomInt(2 ** 47), realFace: wantsRealFace(c.idea ?? preset!), mood, body, face: scene ? faceWear(scene) : preset?.face }),
     onStart,
     onProgress: (step, steps) => Object.assign(c, { step, steps }),
   });

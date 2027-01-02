@@ -3,9 +3,9 @@ import type { ImageSegmenter } from '@mediapipe/tasks-vision';
 import { Camera, RefreshCw, SwitchCamera, X } from 'lucide-react';
 import { useEffect, useRef, useState } from 'react';
 import { H, type Scene, scenes, W } from './arScenes';
+import { VISION } from './bodyCheck';
 import { cameraProblem } from './PhotoDialog';
 
-const VISION = 'https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@1.5.0/wasm';
 const MODEL = 'https://storage.googleapis.com/mediapipe-models/image_segmenter/selfie_segmenter/float16/latest/selfie_segmenter.tflite';
 const M = 256; // The size the cut-out model works at.
 

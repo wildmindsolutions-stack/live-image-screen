@@ -22,7 +22,7 @@ for (const [i, c] of characters.entries()) {
   if (only.length && !only.includes(c.id)) continue;
   const t = Date.now();
   const photo = await readFile(people[i % 2].file);
-  const png = await runWorkflow({ photo, build: (image) => buildWorkflow({ prompt: buildPrompt(c, people[i % 2].who), image, mode: 'fast', seed: 11, realFace: wantsRealFace(c), mood: c.mood, face: c.face }) });
+  const png = await runWorkflow({ photo, build: (image) => buildWorkflow({ prompt: buildPrompt(c, { who: people[i % 2].who }), image, mode: 'fast', seed: 11, realFace: wantsRealFace(c), mood: c.mood, face: c.face }) });
   const { width, height } = await sharp(png).metadata();
   await writeFile(`public/characters/${c.id}.webp`, await sharp(png).extract({ left: 0, top: 0, width, height: Math.round(height * 0.72) }).resize({ width: 640 }).webp({ quality: 84 }).toBuffer());
   console.log(c.id, `${((Date.now() - t) / 1000).toFixed(1)}s`);

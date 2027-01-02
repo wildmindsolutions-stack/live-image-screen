@@ -1,4 +1,5 @@
 import type { Character, Mood } from './characters.ts';
+import type { Body } from './types.ts';
 
 export type Mode = 'fast' | 'detailed';
 export const STEPS: Record<Mode, number> = { fast: 4, detailed: 8 };
@@ -10,6 +11,12 @@ export const STEPS: Record<Mode, number> = { fast: 4, detailed: 8 };
  */
 const SAME = 'Their face, hair, skin tone, age, body and everything worn on the face stay exactly as in image 1. The clothes and the whole background are new.';
 const FRAME = 'A full-length photograph from the front at chest height, taken from a few metres away. The whole person is in the picture, from above the head down to the shoes, standing on the ground, with a little space above the head and floor below the feet. They look into the camera and the whole face is clearly visible. The head is small compared with the long body and legs, as in real life. It is one body with exactly two arms and two legs, and each hand has five fingers. Modest clothes with a high neckline, and plain fabric and signs.';
+/** A full-body photo also shows how the guest is built. Without these words everyone gets the body of a model. */
+const SAME_BODY = 'Their face, hair, skin tone, age and everything worn on the face stay exactly as in image 1. Their body also stays exactly as in image 1: the same weight, belly, waist, shoulder width, arms, legs, height and head size, and the new clothes are cut to fit this body. The clothes and the whole background are new.';
+const ownBody = (frame: string) => frame.replace('The head is small compared with the long body and legs, as in real life. It is one', 'The proportions are those of image 1. It is one').replace('Real proportions:', 'The proportions of image 1:');
+/** What the photo tells about the guest. `build` is a few words such as "slim build", only from a full-body photo. */
+export type Guest = { who?: string; build?: string; body?: Body };
+const guest = ({ who = 'person', build, body }: Guest) => `The same ${who} from image 1${body === 'full' ? `, with the same ${build ?? 'body'},` : ''}`;
 /** For a typed idea where the person does not stand. Words about shoes on the floor would draw a second pair of legs there. */
 const RIDING = 'A wide photograph from the front and a little from the side, taken from several metres away. The whole person and everything they ride or sit on fit in the picture, with space above the head and ground below. They turn the face to the camera and the whole face is clearly visible. Real proportions: one body with exactly two arms and two legs, and five fingers on each hand. Modest clothes with a high neckline, and plain fabric and signs.';
 const NOT_STANDING = /\b(rid(es?|ing)|sit(s|ting)?|seated|driv(es?|ing)|fly(ing)?|flies|swim(s|ming)?|ly(ing)|kneel(s|ing)?|crouch(es|ing)?|jump(s|ing)?|climb(s|ing)?|astride)\b/i;
@@ -48,8 +55,8 @@ const ART = /paint|sketch|draw|cartoon|anime|comic|manga|pixel|watercolou?r|illu
 const drawnMood = (mood: Mood, realFace: boolean) => (realFace && mood !== 'joyful' && mood !== 'playful' ? 'relaxed and calm, with a smooth forehead and the mouth closed' : MOODS[mood]);
 
 /** `who` is what the photo shows, such as "man with a short beard". Without it the model sometimes swaps men and women. */
-export const buildPrompt = (c: Character, who = 'person') =>
-  `The same ${who} from image 1 is now ${c.look}, ${c.scene}. They are ${c.pose}.${c.face ? ` On the face they wear ${c.face}.` : ''} Their expression is ${drawnMood(c.mood, wantsRealFace(c))}. ${SAME} ${FRAME} ${lit(c.light)} ${c.style ?? CAMERA}`;
+export const buildPrompt = (c: Character, g: Guest = {}) =>
+  `${guest(g)} is now ${c.look}, ${c.scene}. They are ${c.pose}.${c.face ? ` On the face they wear ${c.face}.` : ''} Their expression is ${drawnMood(c.mood, wantsRealFace(c))}. ${g.body === 'full' ? `${SAME_BODY} ${ownBody(FRAME)}` : `${SAME} ${FRAME}`} ${lit(c.light)} ${c.style ?? CAMERA}`;
 
 /** Painted and drawn styles need a drawn face. All others get the guest's real face from the photo. */
 export const wantsRealFace = (of: Character | string) => (typeof of === 'string' ? !ART.test(of) : !of.style);
@@ -58,8 +65,8 @@ export const wantsRealFace = (of: Character | string) => (typeof of === 'string'
 export const faceWear = (scene: string) => scene.match(/wearing ([^.]{3,90}?) on (?:the|their) face/i)?.[1];
 
 /** For an idea the guest typed. `scene` is the same idea as a full English description, which ends with the light. */
-export const buildIdeaPrompt = (idea: string, scene: string, who = 'person', mood: Mood = 'confident') =>
-  `The same ${who} from image 1 is now ${scene}. The place is detailed and full of the things this idea needs, and the costume is family-friendly. Their expression is ${drawnMood(mood, wantsRealFace(idea))}. ${SAME} ${CLOSE_IDEA.test(idea) ? CLOSER : NOT_STANDING.test(scene.match(/They are [^.]*/)?.[0] ?? idea) ? RIDING : FRAME} ${lit('The light of this place')} ${ART.test(idea) ? `Made in the art style this idea asks for: ${idea}.` : CAMERA}`;
+export const buildIdeaPrompt = (idea: string, scene: string, g: Guest = {}, mood: Mood = 'confident') =>
+  `${guest(g)} is now ${scene}. The place is detailed and full of the things this idea needs, and the costume is family-friendly. Their expression is ${drawnMood(mood, wantsRealFace(idea))}. ${g.body === 'full' ? SAME_BODY : SAME} ${(g.body === 'full' ? ownBody : String)(CLOSE_IDEA.test(idea) ? CLOSER : NOT_STANDING.test(scene.match(/They are [^.]*/)?.[0] ?? idea) ? RIDING : FRAME)} ${lit('The light of this place')} ${ART.test(idea) ? `Made in the art style this idea asks for: ${idea}.` : CAMERA}`;
 
 const CLIP = { class_type: 'CLIPLoader', inputs: { clip_name: 'qwen_2.5_vl_7b_fp8_scaled.safetensors', type: 'qwen_image', device: 'default' } };
 /** Typed text must not be able to end its turn and speak for the model. */
@@ -92,7 +99,7 @@ const PLACED = process.env.FACE_STEP === 'placed';
  * the whole head again from a close-up of the photo, so the face is the guest's and has the light of the scene.
  * The older way (`placed`) keeps the real face and lets Qwen-Image-Edit change its expression on a close-up.
  */
-export function buildWorkflow({ prompt, image, mode, seed, realFace, mood, face, placed = PLACED }: { prompt: string; image?: string; mode: Mode; seed: number; realFace?: boolean; mood?: Mood; face?: string; placed?: boolean }) {
+export function buildWorkflow({ prompt, image, mode, seed, realFace, mood, face, body = 'half', placed = PLACED }: { prompt: string; image?: string; mode: Mode; seed: number; realFace?: boolean; mood?: Mood; face?: string; body?: Body; placed?: boolean }) {
   const askMood = (text: string) => ({ class_type: 'TextEncodeQwenImageEditPlus', inputs: { clip: ['moodClip', 0], vae: ['moodVae', 0], prompt: text, image1: ['close', 0] } });
   const lora = (model: string, lora_name: string, strength_model: number) => ({ class_type: 'LoraLoaderModelOnly', inputs: { model: [model, 0], lora_name, strength_model } });
   const see = (conditioning: string, latent: string) => ({ class_type: 'ReferenceLatent', inputs: { conditioning: [conditioning, 0], latent: [latent, 0] } });
@@ -109,8 +116,10 @@ export function buildWorkflow({ prompt, image, mode, seed, realFace, mood, face,
     neg: { class_type: 'ConditioningZeroOut', inputs: { conditioning: ['pos', 0] } },
     ...(image && {
       load: { class_type: 'LoadImage', inputs: { image } },
-      scale: { class_type: 'ImageScaleToTotalPixels', inputs: { image: ['load', 0], upscale_method: 'lanczos', megapixels: SIZE[mode], resolution_steps: 16 } },
+      scale: { class_type: 'ImageScaleToTotalPixels', inputs: { image: ['frame', 0], upscale_method: 'lanczos', megapixels: SIZE[mode], resolution_steps: 16 } },
       faces: { class_type: 'LoadMediaPipeFaceLandmarker', inputs: { model_name: 'mediapipe_face_fp32.safetensors' } },
+      // Makes the head in the photo as large as it should be in the picture. See comfy/kirdar_face.py.
+      frame: { class_type: 'KirdarFrame', inputs: { face_model: ['faces', 0], photo: ['load', 0], body } },
       size: { class_type: 'KirdarSize', inputs: { face_model: ['faces', 0], photo: ['load', 0], megapixels: SIZE[mode] } },
       latent: { class_type: 'VAEEncode', inputs: { pixels: ['scale', 0], vae: ['vae', 0] } },
       posPhoto: see('pos', 'latent'),

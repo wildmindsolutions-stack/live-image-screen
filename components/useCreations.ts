@@ -37,6 +37,7 @@ async function post(c: Creation, photo: Outgoing['photo'], onRetry?: () => void)
   form.set('characterId', c.characterId);
   form.set('mode', c.mode);
   if (c.idea) form.set('idea', c.idea);
+  if (c.body) form.set('body', c.body);
   let problem = '';
   for (let i = 0; i < 3; i++) {
     if (i) { onRetry?.(); await pause(i * 1500); }
@@ -106,8 +107,8 @@ export function useCreations(cloud: boolean) {
   }, [change, refresh]);
 
   /** Shows the picture at once, then sends it. */
-  const send = useCallback((wanted: Pick<Creation, 'session' | 'characterId' | 'idea' | 'mode'>, photo: Outgoing['photo']) => {
-    const c: Creation = { ...wanted, id: crypto.randomUUID(), status: 'queued', createdAt: Date.now(), step: 0, steps: 1, width: 3, height: 4 };
+  const send = useCallback((wanted: Pick<Creation, 'session' | 'characterId' | 'idea' | 'body' | 'mode'>, photo: Outgoing['photo']) => {
+    const c: Creation = { ...wanted, id: crypto.randomUUID(), status: 'queued', createdAt: Date.now(), step: 0, steps: 1, width: 2, height: 3 };
     const url = photo instanceof Blob ? URL.createObjectURL(photo) : photos.get(photo.sourceId);
     if (url) photos.set(c.id, url);
     const o = { c, photo };

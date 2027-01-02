@@ -1,6 +1,7 @@
 import sharp from 'sharp';
 import { runQuestion } from './comfy';
 import type { Mood } from './characters';
+import type { Body } from './types';
 import { buildQuestion, MOODS } from './workflow';
 
 const IDEA_RULES = `You check ideas for a family photo booth that dresses a guest's own photo as a typed idea. Guests can be children. The idea may be in any language, and often in Hindi written with English letters: "ek raja apne mahal mein" means a king in his palace, which is fine.
@@ -31,7 +32,7 @@ Sentence 1: start with the role from the idea in English, such as "a king in", "
 Sentence 2: start with "They are", then what they do and how they stand, sit or move, and what they hold. If the idea names no object, they hold only the one that is typical for the role, in the simplest way: a samurai holds one katana, a doctor one clipboard, a cricketer one wide, flat wooden cricket bat with both hands on its handle. Never more than one object, unless the idea asks for it. Roles without a typical object, such as a dancer or a footballer, have empty hands: say what both arms do. Objects stay below the chin and away from the face. Someone who rides or sits has both legs on the animal, vehicle or seat.
 Sentence 3: start with "Around them is", then the place, with things close by, things far behind, and last the light: where it comes from, its colour, and whether it is soft or hard.
 Only if the idea asks for something on the face, or the role always has it, add it to sentence 1 in the words "wearing ... on the face", such as sunglasses, an eye patch or face paint. Do not describe the face itself, hair, age, body or expression, or whether it is a man or a woman. No names of brands, and team clothes are plain without words or logos.
-The idea may be in any language, often Hindi in English letters. Hindi ideas mean the traditional Indian version, with Indian clothes, things and places: a kisan wears a white kurta, a dhoti and a turban, in an Indian village field. For an animal, describe a cosy costume of that animal with a hood.
+The idea may be in any language, often Hindi in English letters. Hindi ideas mean the traditional Indian version, with Indian clothes, things and places: a kisan wears a white kurta, a dhoti and a turban, in an Indian village field, and a raja wears a silk sherwani, pearl necklaces and a jewelled turban, in an Indian palace. For an animal, describe a cosy costume of that animal with a hood.
 Idea: "ek jadugar jungle mein" -> a magician in a long midnight-blue velvet robe embroidered with gold stars and moons, a wide leather belt with small glass bottles, a tall pointed hat and soft brown leather boots. They are standing on a mossy rock, holding a carved wooden wand with a glowing tip in one hand. Around them is a misty old forest with thick roots and glowing mushrooms close by, twisted giant trees and floating lights far behind, and soft green-gold morning light falling through the leaves
 Idea: "cool biker with sunglasses sitting on a red bike" -> a biker in a worn black leather jacket, a plain white t-shirt, dark blue jeans, a wide belt and heavy black boots, wearing dark sunglasses on the face. They are sitting on a shiny red motorbike with both hands on the handlebar and one boot on the ground. Around them is an empty desert road with dry grass close by, orange rocks and a long straight horizon far behind, and low, warm evening sunlight from the left
 Idea: "kathak dancer on a stage" -> a Kathak dancer in a long, wide, deep blue silk anarkali with a high neck, long sleeves and gold borders, a gold dupatta, traditional Indian jewellery and brass ankle bells on the feet. They are dancing with empty hands, one arm stretched out to the side and the other curved in front of the chest, while the skirt swings wide. Around them is a wooden stage with brass lamps and marigold garlands close by, a dark red curtain far behind, and a warm, soft spotlight from above
@@ -68,6 +69,23 @@ Answer with one of these words only: ${Object.keys(MOODS).join(', ')}.`,
     question: `Idea: "${idea}"` }) });
   const word = answer.toLowerCase().match(/[a-z]+/)?.[0] ?? '';
   return word in MOODS ? (word as Mood) : 'confident';
+}
+
+/** How much of the guest the photo shows, for when the page could not tell. */
+export async function bodyIn(photo: Buffer, opts?: Opts): Promise<Body> {
+  const answer = await runQuestion({ ...opts, photo: await small(photo), build: (image) => buildQuestion({
+    system: 'You say how much of the person with the largest face a photo shows. face = only the head, neck or shoulders. half = down to the chest, waist or knees. full = the whole person with both feet. Answer with one word: face, half or full.',
+    question: 'How much does this photo show?', image }) });
+  return (answer.toLowerCase().match(/\b(face|half|full)\b/)?.[0] as Body | undefined) ?? 'half';
+}
+
+/** How the guest is built, such as "slim build with narrow shoulders". The picture keeps it. */
+export async function buildIn(photo: Buffer, opts?: Opts) {
+  const answer = await runQuestion({ ...opts, photo: await small(photo), build: (image) => buildQuestion({
+    system: 'You describe the body of the person with the largest face in a photo, so that a tailor can make clothes that fit. Be neutral, honest and exact. Use one phrase of four to sixteen words that ends the sentence "a person with a ...": first the build, then the shoulders, belly, arms or legs if they stand out. Do not name clothes, face, hair, age or height. Examples: average build. Very slim, narrow build with thin arms. Tall, lean build with broad shoulders. Broad, heavy build with a big round belly and thick arms and legs. Small build of a young child.',
+    question: 'What is the build of this person?', image, length: 30 }) });
+  const text = answer.toLowerCase().replace(/[^a-z, -]/g, ' ').replace(/\s+/g, ' ').replace(/^.*?\bperson with /, '').replace(/^ ?an? /, '').trim();
+  return /\b(build|body|frame)\b/.test(text) ? text : undefined;
 }
 
 /** A few words about who is in the photo, such as "man with a short beard". */

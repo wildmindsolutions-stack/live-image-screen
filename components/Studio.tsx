@@ -2,7 +2,7 @@
 import { ArrowUp, Camera, Check, ChevronDown, CircleAlert, Menu, Moon, Plus, Shuffle, Sparkles, Sun, Trash2, X } from 'lucide-react';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { type Character, characters, findCharacter } from '@/lib/characters';
-import type { Creation } from '@/lib/types';
+import type { Body, Creation } from '@/lib/types';
 import type { Mode } from '@/lib/workflow';
 import ArDialog from './ArDialog';
 import Mask from './Mask';
@@ -21,7 +21,7 @@ type Wish = Character | { idea: string };
 export default function Studio({ cloud }: { cloud: boolean }) {
   const { items, outgoing, loaded, send, again, keep, remove, photoOf } = useCreations(cloud);
   const [session, setSession] = useState<string | null>(null);
-  const [photo, setPhoto] = useState<{ blob: Blob; url: string } | null>(null);
+  const [photo, setPhoto] = useState<{ blob: Blob; url: string; body?: Body } | null>(null);
   const [picked, setPicked] = useState<Character | null>(null);
   const [text, setText] = useState('');
   const [ar, setAr] = useState(false);
@@ -76,8 +76,8 @@ export default function Studio({ cloud }: { cloud: boolean }) {
 
   /** The photo may still be on its way to the AI computer, and then it is sent again with the new wish. */
   const photoFrom = (c: Creation) => outgoing.find((o) => o.c.id === c.id)?.photo ?? { sourceId: c.id };
-  const make = (wanted: Wish, from: Blob | { sourceId: string }, quality = mode, id: string = crypto.randomUUID()) => {
-    send({ session: id, mode: quality, ...('idea' in wanted ? { characterId: 'custom', idea: wanted.idea } : { characterId: wanted.id }) }, from);
+  const make = (wanted: Wish, from: Blob | { sourceId: string }, body?: Body, quality = mode, id: string = crypto.randomUUID()) => {
+    send({ session: id, mode: quality, body, ...('idea' in wanted ? { characterId: 'custom', idea: wanted.idea } : { characterId: wanted.id }) }, from);
     setSession(id);
     setPhoto(null);
     clear();
@@ -88,8 +88,8 @@ export default function Studio({ cloud }: { cloud: boolean }) {
   const start = (wanted: Wish) => {
     if (Date.now() - tapped.current < 800) return; // A double tap is one wish.
     tapped.current = Date.now();
-    if (inThread) make(wanted, photoFrom(thread[0]), mode, thread[0].session);
-    else if (photo) make(wanted, photo.blob);
+    if (inThread) make(wanted, photoFrom(thread[0]), thread[0].body, mode, thread[0].session);
+    else if (photo) make(wanted, photo.blob, photo.body);
     else {
       if ('id' in wanted) setPicked(wanted);
       setDialog({});
@@ -101,13 +101,13 @@ export default function Studio({ cloud }: { cloud: boolean }) {
     start(from[Math.floor(Math.random() * from.length)]);
   };
 
-  const usePhoto = (blob: Blob) => {
+  const usePhoto = (blob: Blob, body?: Body) => {
     setDialog(null);
     tapped.current = Date.now();
-    if (wish) make(wish, blob); // A new photo starts a new set.
+    if (wish) make(wish, blob, body); // A new photo starts a new set.
     else {
       setSession(null);
-      setPhoto({ blob, url: URL.createObjectURL(blob) });
+      setPhoto({ blob, url: URL.createObjectURL(blob), body });
     }
   };
 
@@ -168,7 +168,7 @@ export default function Studio({ cloud }: { cloud: boolean }) {
               const out = outgoing.find((o) => o.c === c); // Only while the AI computer does not have it.
               const same = c.idea ? { idea: c.idea } : findCharacter(c.characterId);
               return <Result key={c.id} c={c} out={out} photo={photoOf(c)} cloud={cloud} onDelete={() => void remove([c.id])}
-                onAgain={() => { if (out) again(out); else if (same) make(same, { sourceId: c.id }, c.mode, c.session); }} />;
+                onAgain={() => { if (out) again(out); else if (same) make(same, { sourceId: c.id }, c.body, c.mode, c.session); }} />;
             })}
             <div ref={end} className="thread-end" />
           </div>

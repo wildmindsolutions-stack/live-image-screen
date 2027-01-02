@@ -159,6 +159,43 @@ class KirdarSize:
         return (round(height * shape / 16) * 16, round(height / 16) * 16)
 
 
+class KirdarFrame:
+    """The photo as the picture model should see it. The model copies the size of the head from it.
+
+    A face that fills the photo would become a large, long head on a small body, so it is put on a grey sheet at the size
+    a head has in a full-length picture. From a full-length photo, empty space beside the person is left out, so the body
+    is large enough to copy. Every other photo stays as it is."""
+
+    @classmethod
+    def INPUT_TYPES(cls):
+        return {"required": {"face_model": ("FACE_DETECTION_MODEL",), "photo": ("IMAGE",), "body": (["face", "half", "full"],)}}
+
+    RETURN_TYPES = ("IMAGE",)
+    FUNCTION = "frame"
+    CATEGORY = "kirdar"
+
+    def frame(self, face_model, photo, body):
+        faces = [] if body == "half" else _main(_find(face_model, _image_to_uint8(photo[:1])[0]))
+        if len(faces) != 1:
+            return (photo,)
+        h, w = photo.shape[1:3]
+        lm = faces[0]["landmarks_xy"]
+        top, size, x = lm[:, 1].min(), np.ptp(lm[:, 1]), (lm[:, 0].min() + lm[:, 0].max()) / 2
+        if body == "face":
+            tall = size / 0.076  # The height of a full-length picture with a face this large.
+            if tall < h * 1.15:
+                return (photo,)
+            H, W = round(tall), round(max(tall * 2 / 3, w))
+            y0, x0 = round(max(0, tall * 0.085 - top)), round(np.clip(W / 2 - x, 0, W - w))
+            sheet = torch.full((1, H, W, 3), 0.5)
+            sheet[:, y0 : y0 + h, x0 : x0 + w] = photo[:1, : H - y0, :, :3]
+            return (sheet,)
+        y0, y1 = int(max(0, top - 1.6 * size)), int(min(h, top + 13 * size))  # A standing person is about 11 such faces tall.
+        side = min(w, round((y1 - y0) * 0.72))
+        x0 = int(np.clip(x - side / 2, 0, w - side))
+        return (photo[:1, y0:y1, x0 : x0 + side, :3],)
+
+
 class KirdarClose:
     """A square close-up of the largest face."""
 
@@ -289,7 +326,8 @@ class KirdarBlend:
             return (picture,)
         a, b = (f["landmarks_xy"].astype(float)[STIFF] for f in (real, found[0]))
         off = _fit(a, b)[2] / np.linalg.norm(b[-1] - b[-2])
-        logging.info(f"[kirdar] the new head is off by {off:.3f} of the eye distance")
+        wide = [np.ptp(f["landmarks_xy"][:, 0]) / np.ptp(f["landmarks_xy"][:, 1]) for f in (real, found[0])]
+        logging.info(f"[kirdar] the new head is off by {off:.3f} of the eye distance, width of the face {wide[0]:.2f} in the photo and {wide[1]:.2f} now")
         if off > LIMIT:
             return (picture,)
         new = np.asarray(Image.fromarray(new).resize((side, side), Image.Resampling.LANCZOS), np.float32) / 255
@@ -310,4 +348,4 @@ class KirdarBlend:
         return (out,)
 
 
-NODE_CLASS_MAPPINGS = {"KirdarSize": KirdarSize, "KirdarFace": KirdarFace, "KirdarClose": KirdarClose, "KirdarHead": KirdarHead, "KirdarBlend": KirdarBlend}
+NODE_CLASS_MAPPINGS = {"KirdarSize": KirdarSize, "KirdarFrame": KirdarFrame, "KirdarFace": KirdarFace, "KirdarClose": KirdarClose, "KirdarHead": KirdarHead, "KirdarBlend": KirdarBlend}

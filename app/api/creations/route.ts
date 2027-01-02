@@ -1,6 +1,7 @@
 import { forward } from '@/lib/cloud';
 import { engineExpected } from '@/lib/comfy';
 import { caller } from '@/lib/guard';
+import { BODIES } from '@/lib/types';
 import { create, InputError, isId, list, removeSession } from '@/lib/store';
 
 export const dynamic = 'force-dynamic';
@@ -35,6 +36,7 @@ export async function POST(req: Request) {
       ...(photo instanceof File ? { photo: Buffer.from(await photo.arrayBuffer()) } : { sourceId: sourceId as string }),
       characterId: String(form.get('characterId')),
       idea: typeof form.get('idea') === 'string' ? String(form.get('idea')).slice(0, 400) : undefined,
+      body: BODIES.find((b) => b === form.get('body')),
       mode: form.get('mode') === 'detailed' ? 'detailed' : 'fast',
     });
     return Response.json(c, { status: 201 });
